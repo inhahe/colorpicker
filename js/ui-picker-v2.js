@@ -1841,12 +1841,41 @@ export class PickerControls {
       });
     });
 
-    // Subscribe for updates
+    // Subscribe for updates. rotAngle1/rotAngle2 need their own subscriptions:
+    // setting a child path does not notify parent-path ('picker') subscribers,
+    // so the rotation indicator would go stale when only an angle changes.
     this.#unsubs.push(
       state.subscribe('picker', () => this.#updateSelects()),
+      state.subscribe('picker.rotAngle1', () => this.#updateRotationIndicator()),
+      state.subscribe('picker.rotAngle2', () => this.#updateRotationIndicator()),
     );
 
     this.#updateSelects();
+  }
+
+  /**
+   * Make an active slice-plane rotation obvious.
+   *
+   * While rotated, the 2D picker re-centres its plane on the current colour on
+   * every pick — so the whole gradient shifts and the crosshair stays pinned to
+   * the centre. That is by design for the rotated slice, but it looks broken if
+   * you didn't realise rotation was on (the Rot1/Rot2 sliders are easy to nudge
+   * by accident, especially on touch). Highlight Reset as the way back out.
+   */
+  #updateRotationIndicator() {
+    const btn = this.#elements.rotReset;
+    if (!btn) return;
+    const picker = this.#state.get('picker');
+    const rotated = Math.abs(picker.rotAngle1 || 0) > 0.5 ||
+                    Math.abs(picker.rotAngle2 || 0) > 0.5;
+    btn.style.background = rotated ? '#a33355' : '';
+    btn.style.borderColor = rotated ? '#d94a7a' : '';
+    btn.style.color = rotated ? '#fff' : '';
+    btn.title = rotated
+      ? 'Slice plane is ROTATED — the picker re-centres on the current color at ' +
+        'every pick, so the gradient shifts and the crosshair stays centred. ' +
+        'Click to reset rotation to 0.'
+      : 'Reset rotation to 0';
   }
 
   #populateSpaceSelect() {
@@ -1886,6 +1915,7 @@ export class PickerControls {
     // Sync rotation sliders
     if (this.#elements.rot1) this.#elements.rot1.value = picker.rotAngle1 || 0;
     if (this.#elements.rot2) this.#elements.rot2.value = picker.rotAngle2 || 0;
+    this.#updateRotationIndicator();
   }
 
   #updateAxes(changedAxis, newIndex) {

@@ -306,6 +306,18 @@ export class AppState {
 
     // Deep merge: defaults as base, saved values overlay
     this.#state = deepMerge(clone(DEFAULT_STATE), saved);
+
+    // Slice-plane rotation is a transient exploratory mode, not a preference.
+    // While rotated, the 2D picker re-centers its plane on the current color on
+    // every pick — so the whole gradient changes and the crosshair stays pinned
+    // to the centre. Restoring a stale non-zero rotation from a previous session
+    // silently leaves the picker in that confusing mode with no obvious cause
+    // (the Rot1/Rot2 sliders are easy to nudge by accident, especially on
+    // touch). Always start un-rotated; the user can re-rotate deliberately.
+    if (this.#state.picker) {
+      this.#state.picker.rotAngle1 = 0;
+      this.#state.picker.rotAngle2 = 0;
+    }
     return true;
   }
 

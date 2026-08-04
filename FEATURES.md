@@ -34,7 +34,8 @@ Six uni-polar sliders decomposing the 3-channel opponent model into intuitive di
 - **Coordinate rotation** — two sliders (Rot1, Rot2) tilt the slice plane through 3D color space to see diagonal cross-sections that don't exist on axis-aligned slices
   - **Line tool**: click "Line" and drag on the 2D picker to set rotation from a visual axis
   - **2 Colors tool**: click "2 Colors", then pick two colors — the rotation aligns the slice to both
-  - **Reset**: clears rotation back to axis-aligned
+  - **Reset**: clears rotation back to axis-aligned. Turns red/highlighted whenever rotation is active, because while rotated the picker re-centres its plane on the current color at every pick (the gradient shifts and the crosshair stays pinned to the centre)
+  - Rotation is **transient**: it always starts at 0 on page load and is never restored from a previous session
   - Slider gradients update in real time to reflect the rotated axes (★ marks affected components)
   - **Shift+drag in the 3D viewer** also rotates the slice plane interactively
   - The 3D viewer shows a **semi-transparent slice plane** visualization (tessellated for cylindrical spaces like HSB/HSL/LCh)
