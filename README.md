@@ -253,3 +253,9 @@ Interactive WebGL visualization of any color space:
 - Custom drag-and-drop panel layout system (no framework)
 - No-cache development server (server.py)
 - Dark theme with CSS custom properties
+
+
+## License
+
+MIT - see [LICENSE](LICENSE). Free to use, modify and redistribute; provided
+as-is, with no warranty.
