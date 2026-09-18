@@ -1,0 +1,35 @@
+# Keeps local-only files out of the public repo now that we push directly from
+# this directory instead of copying a filtered subset to D:\github.
+# Derived from what copy-to-github-and-website.bat used to copy (an allowlist),
+# so the published file set stays the same as before the switch.
+
+# AI/orchestrator session history -- private
+.orchestrator_history
+
+# Local scratch / personal notes (todo.txt IS published; todotxt.txt is not)
+todotxt.txt
+known-issues.md
+TODO-remaining.md
+
+# Local tooling: launchers and the old copy-to-* scripts this switch replaces
+go.bat
+update.bat
+copy-to-colorpicker.bat
+copy-to-github-and-website.bat
+copy-to-website.bat
+stamp-cache-bust.ps1
+
+# Superseded source kept around locally
+js/ui-picker.js
+
+# Vendored libs that were never published
+lib/
+
+# Accidental file created by a stray shell redirect
+console.error(e))
+
+# Build/editor noise
+.vs/
+.claude/
+__pycache__/
+*.pyc

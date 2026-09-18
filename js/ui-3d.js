@@ -1319,25 +1319,30 @@ export class ColorSpace3D {
       this.#drawLabels(this.#buildMVP(this.#canvas.clientWidth || w, this.#canvas.clientHeight || h, 0), w, h);
 
     } else if (this.#stereoMode === 'crosseyed' || this.#stereoMode === 'parallel') {
-      // Side-by-side stereo pair
-      // Cross-eyed: left half = right eye, right half = left eye
-      // Parallel (wall-eyed): left half = left eye, right half = right eye
+      // Side-by-side stereo pair — each view is square, centered in its half
       const swapped = this.#stereoMode === 'crosseyed';
       const leftEye = swapped ? eyeSep / 2 : -eyeSep / 2;
       const rightEye = swapped ? -eyeSep / 2 : eyeSep / 2;
 
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       const halfW = Math.floor(w / 2);
+      // Each view is a square fitting within halfW × h
+      const viewSize = Math.min(halfW, h);
+      const xOff = Math.floor((halfW - viewSize) / 2);
+      const yOff = Math.floor((h - viewSize) / 2);
 
-      gl.viewport(0, 0, halfW, h);
-      gl.scissor(0, 0, halfW, h);
       gl.enable(gl.SCISSOR_TEST);
-      this.#drawScene(gl, this.#buildMVP(halfW, h, leftEye));
 
-      gl.viewport(halfW, 0, w - halfW, h);
-      gl.scissor(halfW, 0, w - halfW, h);
+      // Left view
+      gl.viewport(xOff, yOff, viewSize, viewSize);
+      gl.scissor(0, 0, halfW, h);
+      this.#drawScene(gl, this.#buildMVP(viewSize, viewSize, leftEye));
+
+      // Right view
+      gl.viewport(halfW + xOff, yOff, viewSize, viewSize);
+      gl.scissor(halfW, 0, halfW, h);
       gl.clear(gl.DEPTH_BUFFER_BIT);
-      this.#drawScene(gl, this.#buildMVP(w - halfW, h, rightEye));
+      this.#drawScene(gl, this.#buildMVP(viewSize, viewSize, rightEye));
 
       gl.disable(gl.SCISSOR_TEST);
       gl.viewport(0, 0, w, h);
