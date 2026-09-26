@@ -4,7 +4,7 @@ A feature-rich, GPU-accelerated color picker web app supporting 10 color models 
 
 ## Live Demo
 
-**[http://inhahe.com/colorpicker/](http://inhahe.com/colorpicker/)**
+**[https://inhahe.github.io/colorpicker/](https://inhahe.github.io/colorpicker/)**
 
 ## Features
 
