@@ -64,13 +64,15 @@ relative to D50; `ICCProfile` adapts it to the hub's D65.
   `ICCProfile` reads first: a display profile can carry megabytes of tables, and
   browser storage holds about five. A new tag for `ICCProfile` to read has to go
   in `USED_TAGS` as well, and profiles stored before that will not have it.
+- Two profiles are the same if their name, matrix and curves are (`essence()`),
+  however they are stored.
 - The space menus subscribe to `iccProfiles`.
 - A space id ends in a fingerprint of the profile. It is the same in every
   session and whatever the order of loading, so stored colors, picker views and
   gradients can name it.
 - `App._adoptLoadedState()` runs after every load and import.
   `ICCManager.restore()` registers the stored profiles, and then
-  `AppState.dropMissingSpaces()` falls back for colors whose profile is gone.
+  `AppState.reconcile()` falls back for colors whose profile is gone.
   Anything else that stores a space id has to check that it still exists before
   using it.
 - A forgotten profile stays in the registry, marked `forgotten`, until the page
@@ -102,7 +104,8 @@ protected this way.
 
 - `currentColor` is `{xyz, sourceSpace, sourceValues}`. `sourceValues` are the
   exact numbers the user set, which a round trip through XYZ would lose (the hue
-  of a gray, for one). Use them when `sourceSpace` is the space you want.
+  of a gray, for one). Use them when `sourceSpace` is the space you want. On load
+  `xyz` is worked out from them again.
 - `picker` is the slice every view shares: `spaceId`, which component is on
   `xAxis`, `yAxis` and `excluded` (the fixed one), `excludedValue`, `reversed`,
   and the two rotation angles. Moving a model's slider makes that model the

@@ -9,7 +9,7 @@
  */
 
 import { ColorEngine, M_D50_TO_D65, multiplyMatrices } from './color-engine.js';
-import { DEFAULT_STATE } from './state.js';
+import { defaultPicker } from './state.js';
 
 // ---------------------------------------------------------------------------
 //  Linear algebra (delegate to ColorEngine statics)
@@ -276,11 +276,11 @@ export class ICCProfile {
 //  Storing profiles
 // ---------------------------------------------------------------------------
 
-/**
- * The tags ICCProfile reads. A space's id depends on what is stored, so after a
- * change here, loading a file again adds it a second time under a new id.
- */
+/** The tags ICCProfile reads. */
 const USED_TAGS = ['desc', 'rXYZ', 'gXYZ', 'bXYZ', 'rTRC', 'gTRC', 'bTRC'];
+
+/** All that makes a profile what it is to this app, as a string to compare. */
+const essence = ({ name, matrix, trc }) => JSON.stringify([name, matrix, trc]);
 
 /**
  * Copy a profile with only the tags ICCProfile reads. The others, lookup tables
@@ -324,7 +324,6 @@ function compactProfile(buffer, profile) {
 
   // ICCProfile goes by a tag's content and not by the size the file gives for it,
   // so where that size is too small, the copy lacks something: keep the whole file.
-  const essence = ({ name, matrix, trc }) => JSON.stringify([name, matrix, trc]);
   try {
     if (essence(new ICCProfile(bytes.buffer)) === essence(profile)) return bytes;
   } catch { /* not even a profile any more */ }
@@ -404,9 +403,7 @@ export class ICCManager {
       activeSpaces: this.state.get('activeSpaces').filter(id => id !== spaceId),
     };
     if (this.state.get('picker.spaceId') === spaceId) {
-      const picker = DEFAULT_STATE.picker;
-      const color = this.engine.convert(this.state.get('currentColor').xyz, 'xyz', picker.spaceId);
-      changes.picker = { ...picker, excludedValue: color[picker.excluded] };
+      changes.picker = defaultPicker(this.engine, this.state.get('currentColor.xyz'));
     }
     this.state.batch(changes);
     this._updateTooltip();
@@ -454,16 +451,17 @@ export class ICCManager {
     const buffer  = await file.arrayBuffer();
     const encoded = toBase64(compactProfile(buffer, new ICCProfile(buffer)));
     const spaceId = this._register(encoded);
+    const stored  = this.profiles.get(spaceId);
 
     this.state.batch({
-      iccProfiles:  [...new Set([...this.state.get('iccProfiles'), encoded])],
+      iccProfiles:  [...new Set([...this.state.get('iccProfiles'), stored])],
       activeSpaces: [...new Set([...this.state.get('activeSpaces'), spaceId])],
     });
     this._updateTooltip();
   }
 
   /**
-   * Register a profile as a color space in the engine.
+   * Register a profile as a color space in the engine, unless it already is one.
    * @param {string} encoded  The profile, as state.iccProfiles holds it
    * @returns {string} The space's id. It depends on the profile alone, so what is
    *   stored with it finds the same profile in any session, in any load order.
@@ -471,7 +469,8 @@ export class ICCManager {
   _register(encoded) {
     const profile = new ICCProfile(fromBase64(encoded).buffer);
     const slug    = profile.name.replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
-    const spaceId = `icc-${slug}-${fingerprint(encoded)}`;
+    const spaceId = `icc-${slug}-${fingerprint(essence(profile))}`;
+    if (this.profiles.has(spaceId)) return spaceId;
 
     // Two calibrations of one monitor often carry the same name
     const taken = this.engine.offeredSpaces().filter(s => s.id !== spaceId).map(s => s.name);

@@ -82,7 +82,7 @@ function startSession(stored = DEFAULT_STATE) {
   const engine = new ColorEngine();
   const manager = new ICCManager(state, engine);
   manager.restore();
-  state.dropMissingSpaces(id => engine.spaces.has(id));
+  state.reconcile(engine);
   return {
     state, engine, manager,
     /** Load a profile file and return the id of its space. */
@@ -176,6 +176,9 @@ test('a curve that all three channels share is stored once', async () => {
   const id = await sharing.load(view.buffer);
   const shared = atob(sharing.state.get('iccProfiles')[0]).length;
   assert.equal(separate - shared, 2 * 32); // two curves of 32 bytes
+  // Stored differently, but the same profile: it is recognized
+  assert.equal(await sharing.load(SRGB_FILE), undefined);
+  assert.equal(sharing.state.get('iccProfiles').length, 1);
   assert.equal(sharing.engine.toHex([200, 28, 86], id), '#c81c56');
 });
 
@@ -225,7 +228,7 @@ test('a forgotten profile works until the session ends, then falls back to XYZ',
   assert.equal(session.offered().length, 2);
 });
 
-test('importing does not rename the profiles that are loaded', async () => {
+test('nothing renames the profiles that are loaded', async () => {
   const session = startSession();
   const first = await session.load(P3_FILE);
   await session.load(SRGB_FILE);
@@ -234,8 +237,13 @@ test('importing does not rename the profiles that are loaded', async () => {
   session.state.loadFromSnapshot(exported);
   session.manager.restore();
   assert.deepEqual(session.offered().sort(), ['Display', 'Display (2)']);
-  const names = id => session.engine.spaces.get(id).name;
-  assert.equal(names(first), 'Display');
+  const name = id => session.engine.spaces.get(id).name;
+  assert.equal(name(first), 'Display');
+
+  // Nor does loading its file again
+  session.manager.forget(first);
+  await session.load(SRGB_FILE);
+  assert.deepEqual(session.offered(), ['Display (2)']);
 });
 
 test('only a loaded profile can be forgotten', () => {

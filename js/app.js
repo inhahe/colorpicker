@@ -88,7 +88,7 @@ class App {
   /** Fit state that was just loaded or imported to the spaces there are. */
   _adoptLoadedState() {
     this.iccManager.restore(); // first: it adds the spaces that the state may name
-    this.state.dropMissingSpaces(id => this.engine.spaces.has(id));
+    this.state.reconcile(this.engine);
     this._showAllSpaces(); // overrides any saved subset
   }
 

@@ -29,9 +29,12 @@ test('the default color, its XYZ and the slice shown agree', () => {
 });
 
 test('state naming a space that is gone falls back to XYZ and the default picker', () => {
-  const xyz = [0.3, 0.2, 0.1];
+  const engine = new ColorEngine();
+  const fromHsb = {
+    xyz: engine.convert([10, 20, 30], 'hsb', 'xyz'), sourceSpace: 'hsb', sourceValues: [10, 20, 30],
+  };
+  const xyz = engine.convert([255, 0, 0], 'srgb', 'xyz');
   const fromProfile = { xyz, sourceSpace: 'icc-gone', sourceValues: [200, 28, 86] };
-  const fromHsb = { xyz, sourceSpace: 'hsb', sourceValues: [10, 20, 30] };
   // Through JSON, as stored state is, so that no two entries are the same object.
   const state = new AppState(JSON.parse(JSON.stringify({
     ...DEFAULT_STATE,
@@ -42,15 +45,27 @@ test('state naming a space that is gone falls back to XYZ and the default picker
     picker: { ...DEFAULT_STATE.picker, spaceId: 'icc-gone', xAxis: 0, excluded: 1 },
   })));
 
-  state.dropMissingSpaces(id => id === 'hsb' || id === 'xyz');
+  state.reconcile(engine);
 
   const asXyz = { xyz, sourceSpace: 'xyz', sourceValues: xyz };
   assert.deepEqual(state.get('currentColor'), asXyz);
   assert.deepEqual(state.get('savedColors'), [fromHsb, asXyz]);
   assert.deepEqual(state.get('gradient.color1'), asXyz);
   assert.deepEqual(state.get('triangleGradient.colors'), [null, asXyz, fromHsb]);
-  assert.deepEqual(state.get('picker'), DEFAULT_STATE.picker);
+  // On the slice of the color, red, or start-up would have to move it there
+  assert.deepEqual(state.get('picker'), { ...DEFAULT_STATE.picker, excludedValue: 0 });
   assert.equal(state.canUndo(), false);
+});
+
+test('a picker that no axis or slice can be made of is replaced', () => {
+  for (const bad of [{ excluded: 5 }, { xAxis: 1, yAxis: 1 }, { excludedValue: null }]) {
+    const state = new AppState();
+    state.loadFromSnapshot({ ...DEFAULT_STATE, picker: { ...DEFAULT_STATE.picker, ...bad } });
+    state.reconcile(new ColorEngine());
+    const { xAxis, yAxis, excluded, excludedValue } = state.get('picker');
+    assert.deepEqual([xAxis, yAxis, excluded], [1, 2, 0]);
+    assert.ok(Math.abs(excludedValue - DEFAULT_STATE.picker.excludedValue) < 0.01);
+  }
 });
 
 test('replacing the whole state tells every subscriber its new value', async () => {
@@ -105,25 +120,35 @@ test('imported and stored state always has the shape of the defaults', () => {
   // Entries of a list can still be anything
   const savedColors = [null, 7, { sourceSpace: 'icc-gone' }, COLOR];
   imported.loadFromSnapshot({ ...DEFAULT_STATE, savedColors });
-  imported.dropMissingSpaces(id => id === 'hsb' || id === 'srgb');
-  assert.deepEqual(imported.get('savedColors'), savedColors);
+  imported.reconcile(new ColorEngine());
+  assert.deepEqual(imported.get('savedColors').slice(0, 3), savedColors.slice(0, 3));
 });
 
 test('storage that is not a session counts as no session', () => {
-  // What importing a layout file used to leave behind
   fakeStorage({ [KEY]: '[[{"id":"panel-picker"}]]' });
   const state = new AppState();
   assert.equal(state.load(), false);
   assert.deepEqual(state.snapshot(), DEFAULT_STATE);
 });
 
-test('a current color without a usable XYZ is replaced by the default', () => {
-  for (const xyz of [[0, 0, 0], [0.1, null, 0.3], [], 'red']) {
+test('the values a color was set with decide what it is', () => {
+  const engine = new ColorEngine();
+  const load = currentColor => {
     const state = new AppState();
-    state.loadFromSnapshot({ ...DEFAULT_STATE, currentColor: { ...COLOR, sourceSpace: 'srgb', xyz } });
-    if (xyz !== 'red') assert.deepEqual(state.get('currentColor'), DEFAULT_STATE.currentColor);
-    assert.equal(state.get('currentColor.xyz').length, 3);
+    state.loadFromSnapshot({ ...DEFAULT_STATE, currentColor });
+    state.reconcile(engine);
+    return state.get('currentColor');
+  };
+  // Whatever its XYZ is: damaged, or that of another color
+  for (const xyz of [[0, 0, 0], [0.1, null, 0.3], [], 'red', [0.2188, 0.2224, 0.6851]]) {
+    const color = load({ xyz, sourceSpace: 'srgb', sourceValues: [10, 20, 30] });
+    assert.equal(engine.toHex(color.xyz, 'xyz'), '#0a141e', JSON.stringify(xyz));
   }
+  const black = { xyz: [0, 0, 0], sourceSpace: 'srgb', sourceValues: [0, 0, 0] };
+  assert.deepEqual(load(black), black);
+  // Nothing to go by
+  assert.deepEqual(load({ xyz: [null], sourceSpace: 'icc-gone', sourceValues: [1, 2, 3] }),
+    DEFAULT_STATE.currentColor);
 });
 
 test('Clean Slate keeps what the user has built up', () => {
@@ -146,15 +171,15 @@ test('Clean Slate keeps what the user has built up', () => {
 });
 
 test('full storage is reported once, until saving works again', () => {
-  let full = true, reports = 0;
+  let full = 'QuotaExceededError', reports = 0;
   globalThis.localStorage = {
-    setItem() { if (full) throw Object.assign(new Error(), { name: 'QuotaExceededError' }); },
+    setItem() { if (full) throw Object.assign(new Error(), { name: full }); },
   };
   const state = new AppState();
   state.onStorageFull = () => reports++;
   state.save(); state.save();
   assert.equal(reports, 1);
-  full = false; state.save();
-  full = true; state.save();
+  full = null; state.save();
+  full = 'NS_ERROR_DOM_QUOTA_REACHED'; state.save();
   assert.equal(reports, 2);
 });

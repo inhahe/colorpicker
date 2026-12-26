@@ -1096,11 +1096,13 @@ export class PaletteEditor {
 
   _readSavedPalettes() {
     this.savedPalettes = this.state.get('paletteEditor.savedPalettes')
-      .filter(entry => Array.isArray(entry?.palette))
+      .filter(entry => Array.isArray(entry?.palette) && entry.palette.length === PALETTE_BYTES)
       .map(entry => ({
         name: entry.name,
         palette: new Uint8Array(entry.palette),
-        controlPoints: Array.isArray(entry.controlPoints) ? entry.controlPoints : [],
+        controlPoints: Array.isArray(entry.controlPoints)
+          ? entry.controlPoints.filter(cp => Array.isArray(cp?.color))
+          : [],
       }));
   }
 

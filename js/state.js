@@ -74,6 +74,17 @@ export const DEFAULT_STATE = Object.freeze({
   rbfGradients: [],
 });
 
+/**
+ * The default picker, moved to the slice that contains a color.
+ * @param {ColorEngine} engine
+ * @param {number[]} xyz
+ */
+export function defaultPicker(engine, xyz) {
+  const picker = clone(DEFAULT_STATE.picker);
+  picker.excludedValue = engine.convert(xyz, 'xyz', picker.spaceId)[picker.excluded];
+  return picker;
+}
+
 // ---- Path helpers ---------------------------------------------------------
 
 function getByPath(obj, path) {
@@ -292,7 +303,7 @@ export class AppState {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.#state));
     } catch (err) {
       // Anything else means there is no storage at all, as with cookies blocked
-      full = err.name === 'QuotaExceededError';
+      full = /quota/i.test(err.name); // Firefox: NS_ERROR_DOM_QUOTA_REACHED
     }
     const justFilled = full && !this.#storageFull;
     this.#storageFull = full;
@@ -319,7 +330,6 @@ export class AppState {
 
     // Deep merge: defaults as base, saved values overlay
     this.#state = deepMerge(clone(DEFAULT_STATE), saved);
-    this.#resetBrokenColor();
 
     // Slice-plane rotation is a transient exploratory mode, not a preference.
     // While rotated, the 2D picker re-centers its plane on the current color on
@@ -331,14 +341,6 @@ export class AppState {
     this.#state.picker.rotAngle1 = 0;
     this.#state.picker.rotAngle2 = 0;
     return true;
-  }
-
-  /** Put the default color in place of a current one without a usable XYZ. */
-  #resetBrokenColor() {
-    const { xyz } = this.#state.currentColor;
-    if (xyz.length !== 3 || !xyz.every(Number.isFinite) || xyz.every(v => v === 0)) {
-      this.#state.currentColor = clone(DEFAULT_STATE.currentColor);
-    }
   }
 
   /**
@@ -366,29 +368,41 @@ export class AppState {
   }
 
   /**
-   * Adapt stored state to the color spaces that exist. Colors made with an ICC
-   * profile, and the picker, go on naming its space after the profile has been
-   * forgotten. Such a color falls back to its XYZ, which every color carries,
-   * and the picker to its default. Entries of an imported list that are not
-   * colors are left alone.
+   * Make the colors and the picker of stored state usable with the spaces that
+   * exist. What a color says was set in its own space is exact, so its XYZ is
+   * worked out from that again. If the space is gone, as that of a forgotten ICC
+   * profile is, the color falls back to its XYZ, and the picker to its default.
+   * A current color with neither becomes the default one. Entries of an imported
+   * list that are not colors are left alone.
    *
    * Call it right after load() or loadFromSnapshot(), once the ICC profiles in
    * the state are registered: it neither notifies nor records undo.
-   * @param {(spaceId: string) => boolean} exists
+   * @param {ColorEngine} engine
    */
-  dropMissingSpaces(exists) {
+  reconcile(engine) {
+    const usable = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
     const { currentColor, savedColors, gradient, triangleGradient, picker } = this.#state;
     const colors = [
       currentColor, ...savedColors,
       gradient.color1, gradient.color2, ...triangleGradient.colors,
     ];
     for (const color of colors) {
-      if (Array.isArray(color?.xyz) && !exists(color.sourceSpace)) {
+      if (usable(color?.sourceValues) && engine.spaces.has(color.sourceSpace)) {
+        color.xyz = engine.convert(color.sourceValues, color.sourceSpace, 'xyz');
+      } else if (usable(color?.xyz)) {
         color.sourceSpace = 'xyz';
         color.sourceValues = [...color.xyz];
       }
     }
-    if (!exists(picker.spaceId)) this.#state.picker = clone(DEFAULT_STATE.picker);
+    if (!usable(currentColor.xyz)) {
+      this.#state.currentColor = clone(DEFAULT_STATE.currentColor);
+    }
+
+    const { spaceId, xAxis, yAxis, excluded, excludedValue } = picker;
+    const axes = [xAxis, yAxis, excluded].sort().join();
+    if (!engine.spaces.has(spaceId) || axes !== '0,1,2' || !Number.isFinite(excludedValue)) {
+      this.#state.picker = defaultPicker(engine, this.#state.currentColor.xyz);
+    }
   }
 
   // ---- Saved colors helpers ---------------------------------------------
@@ -447,7 +461,6 @@ export class AppState {
     const profiles = this.#state.iccProfiles;
     this.#state = deepMerge(clone(DEFAULT_STATE), data);
     this.#state.iccProfiles = [...new Set([...profiles, ...this.#state.iccProfiles])];
-    this.#resetBrokenColor();
     this.#undoStack.length = 0;
     this.#redoStack.length = 0;
     this.refresh();
