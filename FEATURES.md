@@ -180,6 +180,7 @@ Load ICC/ICM profile files to add custom color spaces:
 - Handles curv (gamma, LUT) and para (parametric) tone response curves
 - Loaded profile registers as a new color space with sliders, 2D picker, 3D viewer
 - **ICC Profile** button in toolbar opens file picker
+- A profile stays loaded until the page is closed. Colors made with it are kept as XYZ after that; a saved picker view that uses it works again once the profile is reloaded
 
 ## 3D Color Space Viewer
 

@@ -479,16 +479,19 @@ export class RBFGradient {
 
     const entry = saved[index];
 
-    // Restore picker config
-    const currentPicker = this.#state.get('picker');
-    this.#state.set('picker', {
-      ...currentPicker,
-      spaceId: entry.picker.spaceId,
-      xAxis: entry.picker.xAxis,
-      yAxis: entry.picker.yAxis,
-      excluded: entry.picker.excluded,
-      excludedValue: entry.picker.excludedValue,
-    });
+    // Restore picker config, unless it uses an ICC profile that is not loaded:
+    // the gradient itself is points and sRGB colors, and works in any space.
+    if (this.#engine.spaces.has(entry.picker.spaceId)) {
+      const currentPicker = this.#state.get('picker');
+      this.#state.set('picker', {
+        ...currentPicker,
+        spaceId: entry.picker.spaceId,
+        xAxis: entry.picker.xAxis,
+        yAxis: entry.picker.yAxis,
+        excluded: entry.picker.excluded,
+        excludedValue: entry.picker.excludedValue,
+      });
+    }
 
     // Restore control points
     this.#points = entry.points.map(p => ({

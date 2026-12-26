@@ -62,6 +62,7 @@ class App {
         sourceValues: [74, 144, 217],
       });
     }
+    this.state.dropMissingSpaces(id => this.engine.spaces.has(id));
 
     // Always ensure all color spaces are active (overrides any saved subset)
     const allSpaces = Array.from(this.engine.spaces.keys()).filter(s => s !== 'xyz');
@@ -1104,6 +1105,7 @@ class App {
           try {
             const data = JSON.parse(reader.result);
             this.state.loadFromSnapshot(data);
+            this.state.dropMissingSpaces(id => this.engine.spaces.has(id));
             // Re-ensure all color spaces are active (same as constructor)
             const allSpaces = Array.from(this.engine.spaces.keys()).filter(s => s !== 'xyz');
             this.state.set('availableSpaces', allSpaces);
@@ -1212,9 +1214,11 @@ class App {
       pickerViewsSelect.addEventListener('change', () => {
         const idx = parseInt(pickerViewsSelect.value, 10);
         if (isNaN(idx)) return;
-        const views = loadSavedViews();
-        if (views[idx]) {
-          this.state.set('picker', views[idx].config);
+        const config = loadSavedViews()[idx]?.config;
+        if (config && this.engine.spaces.has(config.spaceId)) {
+          this.state.set('picker', config);
+        } else if (config) {
+          alert('This view uses an ICC profile that is not loaded. Load the profile, then choose the view again.');
         }
         pickerViewsSelect.value = '';
       });
