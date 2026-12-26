@@ -1193,7 +1193,7 @@ export class ColorSpace3D {
     const colors = [];
 
     for (const entry of this.#tracePoints) {
-      // Each entry: { sourceSpace, sourceValues, xyz } (same shape as savedColor)
+      // Each entry: { sourceSpace, sourceValues }
       try {
         const vals = this.#engine.convert(
           entry.sourceValues, entry.sourceSpace, this.#spaceId
@@ -2126,21 +2126,6 @@ export class ColorSpace3D {
     // An ICC profile was loaded or forgotten
     this.#unsubs.push(
       this.#state.subscribe('iccProfiles', () => this.#populateDualSelect())
-    );
-
-    // Saved colors -> update trace if we are showing it
-    this.#unsubs.push(
-      this.#state.subscribe('savedColors', (savedColors) => {
-        if (savedColors && savedColors.length >= 2) {
-          this.#tracePoints = savedColors;
-          this.#updateTrace();
-          this.#markDirty();
-        } else {
-          this.#tracePoints = null;
-          if (this.#traceVAO) this.#traceVAO.count = 0;
-          this.#markDirty();
-        }
-      })
     );
   }
 
