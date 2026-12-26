@@ -1,6 +1,6 @@
 # Ultimate Color Picker
 
-A feature-rich, GPU-accelerated color picker web app supporting 10 color models with a 2D picker, sliders, and more.
+A feature-rich, GPU-accelerated color picker web app supporting 12 color models, OKLab and OKLCh among them, with a 2D picker, sliders, and more.
 
 ## Live Demo
 

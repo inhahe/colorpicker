@@ -1,6 +1,6 @@
 # Ultimate Color Picker — Feature Reference
 
-## Color Models (10 active + XYZ hub)
+## Color Models (11 active + XYZ hub)
 
 | Model | Components | Range | Notes |
 |-------|-----------|-------|-------|
@@ -9,6 +9,8 @@
 | HSL | H, S, L | 0-360, 0-100, 0-100 | Hexagonal model |
 | CIE L\*a\*b\* | L\*, a\*, b\* | 0-100, -128-127, -128-127 | D65 illuminant, perceptually uniform |
 | CIE LCh | L\*, C\*, h | 0-100, 0-150, 0-360 | Polar form of L\*a\*b\* |
+| OKLab | L, a, b | 0-1, -0.4..0.4, -0.4..0.4 | Ottosson 2020; more even than L\*a\*b\*, and steadier in hue |
+| OKLCh | L, C, h | 0-1, 0-0.4, 0-360 | Polar form of OKLab, as in CSS `oklch()` |
 | Adobe RGB | R, G, B | 0-255 | Wider gamut (~50% of visible) |
 | CMY | C, M, Y | 0-255 | Subtractive primaries |
 | LMS | L, M, S | 0-1 | Stockman & Sharpe 2-deg cone fundamentals |
@@ -38,7 +40,7 @@ Six uni-polar sliders decomposing the 3-channel opponent model into intuitive di
   - Rotation is **transient**: it always starts at 0 on page load and is never restored from a previous session
   - Slider gradients update in real time to reflect the rotated axes (★ marks affected components)
   - **Shift+drag in the 3D viewer** also rotates the slice plane interactively
-  - The 3D viewer shows a **semi-transparent slice plane** visualization (tessellated for cylindrical spaces like HSB/HSL/LCh)
+  - The 3D viewer shows a **semi-transparent slice plane** visualization (tessellated for cylindrical spaces like HSB/HSL/LCh/OKLCh)
 - **RBF gradient mode** — click "RBF" to place arbitrary color points, the entire 2D surface is filled via thin-plate spline radial basis function interpolation
   - **Save/Load** RBF gradient configurations (stores control points + picker config, persists in localStorage)
 - Keyboard: **R** to rotate axes
@@ -54,7 +56,7 @@ A flat-top hexagonal grid of color swatches in its own panel:
 
 ## Color Sliders
 
-- Shows all 10 color models simultaneously with gradient canvases
+- Shows all 11 active color models simultaneously with gradient canvases
 - Each slider has a draggable thumb, number input, and quick-value buttons
 - Add/remove models via the "+" button and toggle dialog
 - Sliders auto-update when the color changes from any source
@@ -66,7 +68,7 @@ A flat-top hexagonal grid of color swatches in its own panel:
 - **Hex input** — type or paste hex values (#RGB or #RRGGBB)
 - **Copy/Paste buttons** — clipboard integration (Ctrl+V also accepts images for palette extraction)
 - **Quick color buttons** — black, white, R, G, B, Y, M, C (clickable and draggable)
-- **CSS formats** — HEX, RGB, HSL, HSB, LAB, LCH — each click-to-copy with green flash
+- **CSS formats** — HEX, RGB, HSL, HSB, LAB, LCH, OKLAB, OKLCH — each click-to-copy with green flash. The OKLAB and OKLCH ones also carry colors outside sRGB.
 - **WCAG contrast checker** — contrast ratios against white and black text with AAA/AA/Fail ratings
 - **Nearest named color** — closest CSS named color with swatch
 - **Color name search** — type a color name (e.g. "coral", "darkblue") with browser autocomplete from all 148 CSS named colors
@@ -183,7 +185,7 @@ Load ICC/ICM profile files to add custom color spaces:
 
 Interactive WebGL visualization of any color space:
 - **Point cloud** with adjustable density (8-28) and point size (1-8)
-- **Wireframe**: cube for rectangular spaces, **cylinder** for HSB/HSL/LCh (hue = angle)
+- **Wireframe**: cube for rectangular spaces, **cylinder** for HSB/HSL/LCh/OKLCh (hue = angle)
 - Cylindrical view uses Fibonacci spiral sampling (no radial spoke artifacts)
 - **Axis labels**: component names for cubes, cardinal hue angles for cylinders
 - **Current color marker** (glowing white point)
@@ -196,7 +198,7 @@ Interactive WebGL visualization of any color space:
 - **Perspective slider** — smoothly blends between orthographic (0) and perspective (1) projection
 - **Shift+drag** — rotates the 2D picker's slice plane angles interactively
 - **Slice plane visualization** — semi-transparent blue quad showing the current 2D picker slice; tessellated for cylindrical spaces so it follows the surface curvature
-- **sRGB gamut boundary** — when viewing wide-gamut spaces (Lab, LCh, XYZ, LMS, Opponent), a dim orange wireframe shows the sRGB gamut edges so you can see which colors are displayable
+- **sRGB gamut boundary** — when viewing wide-gamut spaces (Lab, LCh, OKLab, OKLCh, XYZ, LMS, Opponent), a dim orange wireframe shows the sRGB gamut edges so you can see which colors are displayable
 - **Stereo 3D modes**: Mono, Red/Cyan, Blue/Yellow, Magenta/Green, Blue/Amber, Cross-eyed, Parallel
 
 ## Panel Layout
@@ -243,7 +245,8 @@ Interactive WebGL visualization of any color space:
 - 16 ES modules: app, color-engine, state, gl-renderer, ui-picker-v2, ui-3d-v2, ui-palette, ui-harmony, ui-hex-picker, ui-rbf-gradient, ui-icc, ui-info, ui-output, collections
 - ES modules loaded natively by the browser
 - WebGL fragment shaders for GPU-accelerated 2D picker and slider rendering
-- All 10 color space conversions implemented in both JavaScript and GLSL
+- All 12 color space conversions implemented in both JavaScript and GLSL
+- Conversion tests: `node --test` in the project directory
 - Full CIEDE2000 Delta E implementation
 - Brettel/Viénot color vision deficiency simulation matrices
 - McCamy's correlated color temperature approximation

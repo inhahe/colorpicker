@@ -10,8 +10,16 @@
  *   SliderGLRenderer  — renders 1D slider gradients
  */
 
+import { M_OKLAB_TO_OKLMS, M_OKLMS_TO_XYZ } from './color-engine.js';
+
+/** A row-major 3x3 matrix as a GLSL mat3 literal (GLSL is column-major). */
+function glslMat3(m) {
+  const columns = [0, 1, 2].map(c => m.map(row => row[c].toFixed(10)).join(', '));
+  return `mat3(${columns.join(',  ')})`;
+}
+
 // ============================================================================
-//  Shared GLSL code: color-space conversions (all 9 spaces)
+//  Shared GLSL code: color-space conversions (every built-in space)
 // ============================================================================
 
 const GLSL_COLOR_LIB = /* glsl */ `
@@ -65,6 +73,10 @@ const mat3 M_LMS_TO_XYZ = mat3(
  -1.1294801, 0.6388043, 0.0,
   0.2198983,-0.0000064, 1.0890636
 );
+
+// OKLab → cube root of OKLMS, and OKLMS → XYZ
+const mat3 M_OKLAB_TO_OKLMS = ${glslMat3(M_OKLAB_TO_OKLMS)};
+const mat3 M_OKLMS_TO_XYZ = ${glslMat3(M_OKLMS_TO_XYZ)};
 
 // (Bradford D50→D65 matrix removed — Lab now uses D65 directly)
 
@@ -199,6 +211,18 @@ vec3 opponentToXYZ(vec3 v) {
   return M_LMS_TO_XYZ * vec3(L, M, S);
 }
 
+// OKLab [L:0-1, a/b:-0.4..0.4] → XYZ
+vec3 oklabToXYZ(vec3 v) {
+  vec3 lms = M_OKLAB_TO_OKLMS * v;
+  return M_OKLMS_TO_XYZ * (lms * lms * lms);
+}
+
+// OKLCh [L:0-1, C:0-0.4, h:0-360] → XYZ (polar OKLab)
+vec3 oklchToXYZ(vec3 v) {
+  float h = v.z * DEG2RAD;
+  return oklabToXYZ(vec3(v.x, v.y * cos(h), v.y * sin(h)));
+}
+
 // ---------- Dispatcher ----------
 
 vec3 spaceToXYZ(vec3 v, int space) {
@@ -212,6 +236,8 @@ vec3 spaceToXYZ(vec3 v, int space) {
   if (space == 7) return cmyToXYZ(v);
   if (space == 8) return lmsToXYZ(v);
   if (space == 9) return opponentToXYZ(v);
+  if (space == 10) return oklabToXYZ(v);
+  if (space == 11) return oklchToXYZ(v);
   return vec3(0.0);
 }
 `;
@@ -223,6 +249,7 @@ vec3 spaceToXYZ(vec3 v, int space) {
 const SPACE_ID_MAP = {
   srgb: 0, adobergb: 1, xyz: 2, lab: 3, lch: 4,
   hsb: 5, hsl: 6, cmy: 7, lms: 8, opponent: 9,
+  oklab: 10, oklch: 11,
 };
 
 // ============================================================================

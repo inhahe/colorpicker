@@ -207,6 +207,8 @@ const AXIS_LABELS = {
   xyz:      ['X', 'Y', 'Z'],
   lab:      ['L*', 'a*', 'b*'],
   lch:      ['L*', 'C*', 'h'],
+  oklab:    ['L', 'a', 'b'],
+  oklch:    ['L', 'C', 'h'],
   hsb:      ['H', 'S', 'B'],
   hsl:      ['H', 'S', 'L'],
   cmy:      ['C', 'M', 'Y'],
@@ -220,13 +222,14 @@ const CYLINDER_SPACES = {
   hsb: { hue: 0, radius: 1, height: 2 },  // H=angle, S=radius, B=height
   hsl: { hue: 0, radius: 1, height: 2 },  // H=angle, S=radius, L=height
   lch: { hue: 2, radius: 1, height: 0 },  // h=angle, C=radius, L=height
+  oklch: { hue: 2, radius: 1, height: 0 },
 };
 
 
 // Spaces where the sRGB gamut boundary should be shown as a secondary wireframe.
 // These spaces encompass colors outside sRGB, so showing the sRGB boundary helps
 // the user see which colors are displayable.
-const SRGB_GAMUT_SPACES = new Set(['lab', 'lch', 'xyz', 'lms', 'opponent']);
+const SRGB_GAMUT_SPACES = new Set(['lab', 'lch', 'oklab', 'oklch', 'xyz', 'lms', 'opponent']);
 
 /**
  * Convert a color space value to 3D position.
@@ -931,7 +934,7 @@ export class ColorSpace3D {
       this.#cloudVAO = this.#createVAO(posArr, colArr, count);
     }
 
-    // Rebuild wireframe: cylinder for HSB/HSL/LCh, cube for others
+    // Rebuild wireframe: cylinder for CYLINDER_SPACES, cube for others
     this.#rebuildWireframe();
     if (this.#dualMode) this.#rebuildSecondary();
   }
@@ -1661,7 +1664,7 @@ export class ColorSpace3D {
 
   /** Draw the 2D picker's current slice plane — only when rotation is active.
    *  Tessellated into a grid so the surface follows the curvature of cylindrical
-   *  colour spaces (HSB, HSL, LCh) where hue maps to an angle.  For cube spaces
+   *  colour spaces (CYLINDER_SPACES) where hue maps to an angle.  For cube spaces
    *  the extra triangles are harmless (they still lie on a flat plane).
    *
    *  The plane is centered on the current color — matching what the 2D picker

@@ -143,6 +143,11 @@ function approximateCCT(X, Y, Z) {
   return Math.round(cct);
 }
 
+/** toFixed without the "-0.00" it gives a tiny negative number. */
+function fixed(v, decimals) {
+  return (Number(v.toFixed(decimals)) || 0).toFixed(decimals);
+}
+
 // ---------------------------------------------------------------------------
 //  ColorOutput class
 // ---------------------------------------------------------------------------
@@ -199,6 +204,9 @@ export class ColorOutput {
     let lch;
     try { lch = this.#engine.convert(color.xyz, 'xyz', 'lch'); } catch { lch = [0, 0, 0]; }
 
+    const oklab = this.#engine.convert(color.xyz, 'xyz', 'oklab');
+    const oklch = this.#engine.convert(color.xyz, 'xyz', 'oklch');
+
     // --- CSS Formats ---
     const formats = [
       { label: 'HEX', value: hex },
@@ -207,6 +215,9 @@ export class ColorOutput {
       { label: 'HSB', value: `hsb(${Math.round(hsb[0])}, ${Math.round(hsb[1])}%, ${Math.round(hsb[2])}%)` },
       { label: 'LAB', value: `lab(${lab[0].toFixed(1)}% ${lab[1].toFixed(1)} ${lab[2].toFixed(1)})` },
       { label: 'LCH', value: `lch(${lch[0].toFixed(1)}% ${lch[1].toFixed(1)} ${Math.round(lch[2])})` },
+      // Enough decimals to decode, by the CSS spec's math, to the same 8-bit color.
+      { label: 'OKLAB', value: `oklab(${fixed(oklab[0] * 100, 2)}% ${fixed(oklab[1], 5)} ${fixed(oklab[2], 5)})` },
+      { label: 'OKLCH', value: `oklch(${fixed(oklch[0] * 100, 2)}% ${fixed(oklch[1], 5)} ${fixed(oklch[2], 2)})` },
     ];
 
     this.#formatsEl.innerHTML = formats.map(f =>

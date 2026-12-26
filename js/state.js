@@ -22,7 +22,7 @@ export const DEFAULT_STATE = Object.freeze({
     sourceValues: [74, 144, 217],
   },
 
-  activeSpaces: ['srgb', 'hsb', 'hsl', 'lab', 'lch', 'adobergb', 'cmy', 'lms'],
+  activeSpaces: ['srgb', 'hsb', 'hsl', 'lab', 'lch', 'oklab', 'oklch', 'adobergb', 'cmy', 'lms'],
   availableSpaces: [],
 
   picker: {

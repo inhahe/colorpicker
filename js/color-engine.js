@@ -5,12 +5,12 @@
  * internal hub space; every other space converts through it.
  *
  * Spaces supported:
- *   srgb, adobergb, xyz, lab, lch, hsb, hsl, cmy, lms
+ *   srgb, adobergb, xyz, lab, lch, oklab, oklch, hsb, hsl, cmy, lms, opponent
  *
  * Key data embedded:
  *   - Stockman & Sharpe 2-deg cone fundamentals (energy, 5 nm, 390-830 nm)
  *   - CIE 1931 2-deg color matching functions (5 nm, 380-780 nm)
- *   - sRGB / Adobe RGB / LMS / Bradford matrices
+ *   - sRGB / Adobe RGB / LMS / OKLab / Bradford matrices
  *   - D65 and D50 white points
  *   - Full CIEDE2000 implementation
  */
@@ -45,6 +45,23 @@ const M_BRADFORD = [
   [ 0.8951000,  0.2664000, -0.1614000],
   [-0.7502000,  1.7135000,  0.0367000],
   [ 0.0389000, -0.0685000,  1.0296000],
+];
+
+/**
+ * Linear sRGB to OKLab's own cone response (Ottosson 2020). "OKLMS" because it
+ * is not the LMS of M_XYZ_TO_LMS: the two matrices give different values.
+ */
+const M_SRGB_TO_OKLMS = [
+  [0.4122214708, 0.5363325363, 0.0514459929],
+  [0.2119034982, 0.6806995451, 0.1073969566],
+  [0.0883024619, 0.2817188376, 0.6299787005],
+];
+
+/** Cube root of OKLMS to OKLab, at the precision CSS Color 4 gives it. */
+const M_OKLMS_TO_OKLAB = [
+  [0.2104542683093140,  0.7936177747023054, -0.0040720430116193],
+  [1.9779985324311684, -2.4285922420485799,  0.4505937096174110],
+  [0.0259040424655478,  0.7827717124575296, -0.8086757549230774],
 ];
 
 /** D65 reference white (CIE 1931 2-deg). */
@@ -104,6 +121,15 @@ const M_XYZ_TO_SRGB    = invertMatrix3x3(M_SRGB_TO_XYZ);
 const M_XYZ_TO_ADOBERGB = invertMatrix3x3(M_ADOBERGB_TO_XYZ);
 const M_LMS_TO_XYZ      = invertMatrix3x3(M_XYZ_TO_LMS);
 const M_BRADFORD_INV     = invertMatrix3x3(M_BRADFORD);
+
+// Going through this file's own sRGB matrix, rather than the published
+// XYZ-to-OKLMS one, keeps sRGB grays exactly neutral (a = b = 0): the published
+// matrix assumes a very slightly different D65.
+const M_XYZ_TO_OKLMS = multiplyMatrices(M_SRGB_TO_OKLMS, M_XYZ_TO_SRGB);
+
+// Exported for the shaders, so the GPU and the CPU use the same numbers.
+export const M_OKLMS_TO_XYZ   = invertMatrix3x3(M_XYZ_TO_OKLMS);
+export const M_OKLAB_TO_OKLMS = invertMatrix3x3(M_OKLMS_TO_OKLAB);
 
 // Bradford D65 -> D50 adaptation matrix (computed once).
 const M_D65_TO_D50 = (() => {
@@ -165,6 +191,33 @@ function labF(t) {
 function labFInv(t) {
   return t > 6 / 29 ? t * t * t : (116 * t - 16) / LAB_KAPPA;
 }
+
+// ---------------------------------------------------------------------------
+//  Rectangular <-> polar (Lab <-> LCh, OKLab <-> OKLCh)
+// ---------------------------------------------------------------------------
+
+/**
+ * [L, a, b] to [L, C, h], h in degrees [0, 360).
+ * @param {number[]} lab
+ * @param {number} achromatic  Chroma at or below which the color counts as gray.
+ *   Its hue is then only rounding noise, and is reported as 0.
+ */
+function labToPolar([L, a, b], achromatic) {
+  const C = Math.sqrt(a * a + b * b);
+  if (C <= achromatic) return [L, C, 0];
+  const h = (Math.atan2(b, a) * 180) / Math.PI;
+  return [L, C, h < 0 ? h + 360 : h];
+}
+
+/** [L, C, h] (h in degrees) to [L, a, b]. */
+function polarToLab([L, C, h]) {
+  const hRad = (h * Math.PI) / 180;
+  return [L, C * Math.cos(hRad), C * Math.sin(hRad)];
+}
+
+// The thresholds CSS Color 4 uses for a powerless hue.
+const LCH_ACHROMATIC   = 0.0015;
+const OKLCH_ACHROMATIC = 0.000004;
 
 // ---------------------------------------------------------------------------
 //  Spectral data -- Stockman & Sharpe 2-deg cone fundamentals
@@ -398,6 +451,8 @@ export class ColorEngine {
     this._registerXYZ();
     this._registerLab();
     this._registerLCh();
+    this._registerOKLab();
+    this._registerOKLCh();
     this._registerHSB();
     this._registerHSL();
     this._registerCMY();
@@ -576,19 +631,8 @@ export class ColorEngine {
         { id: 'c', name: 'C*', range: [0, 150], step: 0.1, defaultValue: 50 },
         { id: 'h', name: 'h',  range: [0, 360], step: 0.1, defaultValue: 0 },
       ],
-      toXYZ: ([L, C, h]) => {
-        const hRad = (h * Math.PI) / 180;
-        const a = C * Math.cos(hRad);
-        const b = C * Math.sin(hRad);
-        return this.spaces.get('lab').toXYZ([L, a, b]);
-      },
-      fromXYZ: (xyz) => {
-        const [L, a, b] = this.spaces.get('lab').fromXYZ(xyz);
-        const C = Math.sqrt(a * a + b * b);
-        let h = (Math.atan2(b, a) * 180) / Math.PI;
-        if (h < 0) h += 360;
-        return [L, C, h];
-      },
+      toXYZ: (lch) => this.spaces.get('lab').toXYZ(polarToLab(lch)),
+      fromXYZ: (xyz) => labToPolar(this.spaces.get('lab').fromXYZ(xyz), LCH_ACHROMATIC),
       meta: {
         description:
           'Polar representation of CIE L*a*b*. L* is lightness, C* is chroma (saturation), ' +
@@ -599,6 +643,70 @@ export class ColorEngine {
         equations: [
           'C* = sqrt(a*^2 + b*^2)',
           'h  = atan2(b*, a*)  [degrees, 0-360)',
+        ],
+      },
+    });
+  }
+
+  // ---- OKLab ----
+
+  _registerOKLab() {
+    this.spaces.set('oklab', {
+      id: 'oklab',
+      name: 'OKLab',
+      components: [
+        { id: 'l', name: 'L', range: [0, 1],      step: 0.001, defaultValue: 0.5 },
+        { id: 'a', name: 'a', range: [-0.4, 0.4], step: 0.001, defaultValue: 0 },
+        { id: 'b', name: 'b', range: [-0.4, 0.4], step: 0.001, defaultValue: 0 },
+      ],
+      toXYZ: (oklab) => {
+        const lms = matMul3x3(M_OKLAB_TO_OKLMS, oklab).map(v => v * v * v);
+        return matMul3x3(M_OKLMS_TO_XYZ, lms);
+      },
+      fromXYZ: (xyz) => {
+        return matMul3x3(M_OKLMS_TO_OKLAB, matMul3x3(M_XYZ_TO_OKLMS, xyz).map(Math.cbrt));
+      },
+      meta: {
+        description:
+          'Perceptual color space by Björn Ottosson (2020), used by CSS and many design tools. ' +
+          'L is lightness, a is green-red, b is blue-yellow, as in CIE L*a*b*, but changing ' +
+          'lightness or chroma shifts the perceived hue far less, most visibly in blues. D65 illuminant.',
+        gamutCoverageDesc: 'Encompasses all visible colors',
+        uniformity: 'good',
+        absolute: true,
+        equations: [
+          '[l, m, s]^T = M1 * [X, Y, Z]^T',
+          "l', m', s' = cbrt(l), cbrt(m), cbrt(s)",
+          "[L, a, b]^T = M2 * [l', m', s']^T",
+        ],
+      },
+    });
+  }
+
+  // ---- OKLCh (polar OKLab) ----
+
+  _registerOKLCh() {
+    this.spaces.set('oklch', {
+      id: 'oklch',
+      name: 'OKLCh',
+      components: [
+        { id: 'l', name: 'L', range: [0, 1],   step: 0.001, defaultValue: 0.5 },
+        { id: 'c', name: 'C', range: [0, 0.4], step: 0.001, defaultValue: 0.1 },
+        { id: 'h', name: 'h', range: [0, 360], step: 0.1,   defaultValue: 0 },
+      ],
+      toXYZ: (oklch) => this.spaces.get('oklab').toXYZ(polarToLab(oklch)),
+      fromXYZ: (xyz) => labToPolar(this.spaces.get('oklab').fromXYZ(xyz), OKLCH_ACHROMATIC),
+      meta: {
+        description:
+          'Polar form of OKLab: L is lightness, C is chroma, h is hue angle in degrees. ' +
+          'Colors that share an L look about equally light whatever their hue, which makes it ' +
+          'well suited to building palettes. The most saturated sRGB color has a chroma of about 0.32.',
+        gamutCoverageDesc: 'Encompasses all visible colors',
+        uniformity: 'good',
+        absolute: true,
+        equations: [
+          'C = sqrt(a^2 + b^2)',
+          'h = atan2(b, a)  [degrees, 0-360)',
         ],
       },
     });
