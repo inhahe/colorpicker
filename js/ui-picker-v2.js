@@ -73,7 +73,7 @@ export class Picker2D {
   #rafId = 0;
   #dragging = false;
 
-  // Rotation overlay
+  // Overlay for what the shader cannot draw: a rotated slice, or an ICC profile
   #rotOverlay = null;
   #rotCtx = null;
 
@@ -209,27 +209,21 @@ export class Picker2D {
     if (rotated) {
       // Show overlay, render rotated gradient on it
       if (this.#rotOverlay) {
-        this.#rotOverlay.style.display = 'block';
-        // Sync overlay size
-        if (this.#rotOverlay.width !== this.#canvas.width ||
-            this.#rotOverlay.height !== this.#canvas.height) {
-          this.#rotOverlay.width = this.#canvas.width;
-          this.#rotOverlay.height = this.#canvas.height;
-        }
+        this.#showOverlay();
         this.#renderRotatedCPU(picker, space);
       }
       this.#positionCrosshairRotated();
       return;
     }
 
-    // Hide overlay when not rotated
-    if (this.#rotOverlay) this.#rotOverlay.style.display = 'none';
-
-    if (this.#glRenderer?.isReady) {
-      // GPU path: single draw call renders the entire gradient
-      this.#glRenderer.render(picker, space);
+    // GPU path: single draw call renders the entire gradient
+    if (this.#glRenderer?.render(picker, space)) {
+      if (this.#rotOverlay) this.#rotOverlay.style.display = 'none';
     } else {
-      // CPU fallback
+      // CPU fallback. A canvas that has a WebGL context cannot give a 2D one, so
+      // a space the shader does not know is drawn on the overlay instead.
+      if (!this.#ctx) this.#showOverlay();
+      else if (this.#rotOverlay) this.#rotOverlay.style.display = 'none';
       const w = this.#canvas.width;
       const h = this.#canvas.height;
       const cacheKey = `${picker.spaceId}|${picker.xAxis}|${picker.yAxis}|${picker.excluded}|${picker.excludedValue}|${picker.reversed.x}|${picker.reversed.y}|${w}|${h}`;
@@ -237,15 +231,25 @@ export class Picker2D {
         this.#cacheKey = cacheKey;
         this.#cachedImageData = this.#buildGradientCPU(picker, space, w, h);
       }
-      this.#ctx.putImageData(this.#cachedImageData, 0, 0);
+      (this.#ctx ?? this.#rotCtx).putImageData(this.#cachedImageData, 0, 0);
     }
 
     this.#positionCrosshair();
   }
 
+  /** Show the overlay on top of the main canvas, at the same resolution. */
+  #showOverlay() {
+    const overlay = this.#rotOverlay;
+    overlay.style.display = 'block';
+    if (overlay.width !== this.#canvas.width || overlay.height !== this.#canvas.height) {
+      overlay.width = this.#canvas.width;
+      overlay.height = this.#canvas.height;
+    }
+  }
+
   /** CPU fallback: per-pixel color conversion (slow but always works) */
   #buildGradientCPU(picker, space, w, h) {
-    const imageData = this.#ctx.createImageData(w, h);
+    const imageData = new ImageData(w, h);
     const data = imageData.data;
     const { xAxis, yAxis, excluded, excludedValue, reversed } = picker;
 
@@ -1848,6 +1852,10 @@ export class PickerControls {
     // so the rotation indicator would go stale when only an angle changes.
     this.#unsubs.push(
       state.subscribe('picker', () => this.#updateSelects()),
+      state.subscribe('availableSpaces', () => {
+        this.#populateSpaceSelect();
+        this.#updateSelects();
+      }),
       state.subscribe('picker.rotAngle1', () => this.#updateRotationIndicator()),
       state.subscribe('picker.rotAngle2', () => this.#updateRotationIndicator()),
     );

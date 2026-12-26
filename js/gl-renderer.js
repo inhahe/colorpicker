@@ -390,16 +390,18 @@ export class PickerGLRenderer {
    * @param {{spaceId:string, xAxis:number, yAxis:number, excluded:number,
    *          excludedValue:number, reversed:{x:boolean,y:boolean}}} picker
    * @param {object} space - ColorEngine space definition
+   * @returns {boolean} false if nothing was drawn, as for a space the shader
+   *   does not know
    */
   render(picker, space) {
     const gl = this.#gl;
-    if (!gl || !this.#ready) return;
+    if (!gl || !this.#ready) return false;
 
     // Sync viewport to canvas size
     gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
 
     const sid = SPACE_ID_MAP[picker.spaceId];
-    if (sid === undefined) return;
+    if (sid === undefined) return false;
 
     const xComp = space.components[picker.xAxis];
     const yComp = space.components[picker.yAxis];
@@ -418,6 +420,7 @@ export class PickerGLRenderer {
     gl.uniform1i(this.#uniforms.u_showGamut, 1);
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
+    return true;
   }
 
   #compile(type, source) {

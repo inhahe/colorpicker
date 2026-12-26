@@ -46,13 +46,22 @@ chroma) to 360 (hues).
 
 1. `color-engine.js`: a `_register…()` method, called from `_registerSpaces()`.
 2. `gl-renderer.js`: its to-XYZ function, a line in `spaceToXYZ`, and an entry in
-   `SPACE_ID_MAP`. Without them the sliders fall back to the CPU, and the 2D
-   picker, which has no such fallback, does not draw the space.
+   `SPACE_ID_MAP`. Without them, as for an ICC profile, the sliders and the 2D
+   picker compute the space on the CPU.
 3. `ui-3d-v2.js`: `AXIS_LABELS`; also `CYLINDER_SPACES` if it has a hue, and
    `SRGB_GAMUT_SPACES` if it reaches beyond sRGB.
 4. `ui-info.js`: `GAMUTS_BY_SPACE`, only if it has a gamut triangle to draw.
 5. `ui-output.js`: a CSS string, if CSS has a function for it.
 6. `tests/color-engine.test.mjs`, and the model table in `FEATURES.md`.
+
+### ICC profiles
+
+`ICCManager` adds a space to the registry at run time and announces it through
+`availableSpaces`, which the space menus subscribe to. A profile's XYZ is
+relative to D50; `ICCProfile` adapts it to the hub's D65. The space is gone when
+the page closes, while stored colors and picker settings still name it, so
+`AppState.dropMissingSpaces()` runs after every load and import. Anything else
+that stores a space id has to check that it still exists before using it.
 
 ### OKLab and OKLCh
 
@@ -86,13 +95,13 @@ a change to `a` does not notify `a.b`.
 
 ## Rendering
 
-The 2D picker is one full-screen WebGL draw per slice. A rotated slice is
-computed on the CPU at 128×128 on an overlay canvas, since the rotation is not in
-the shader. Slider gradients come from one shared off-screen WebGL canvas.
+The 2D picker is one full-screen WebGL draw per slice. What the shader cannot
+draw is computed on the CPU and shown on an overlay canvas: a rotated slice, at
+128×128, and a space the shader does not know, at full resolution. Slider gradients come from one shared off-screen WebGL canvas.
 Colors outside sRGB are clamped per channel after gamma, on both paths.
 
 ## Tests
 
 `node --test` runs `tests/`. They cover `color-engine.js` against published
-values. The shader is not covered: to check a change to it, render a slice with
+values, ICC parsing, and the handling of stored state. The shader is not covered: to check a change to it, render a slice with
 `PickerGLRenderer` in a browser and compare the pixels with `engine.toSRGB()`.

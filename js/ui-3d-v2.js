@@ -1965,7 +1965,8 @@ export class ColorSpace3D {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    const labels = AXIS_LABELS[this.#spaceId] || ['?', '?', '?'];
+    const labels = AXIS_LABELS[this.#spaceId] ||
+      this.#engine.spaces.get(this.#spaceId).components.map(c => c.name);
     const cyl = CYLINDER_SPACES[this.#spaceId];
 
     const drawLabel = (text, pos3d) => {
@@ -2065,6 +2066,7 @@ export class ColorSpace3D {
     this.#spaceLabel.textContent = space ? `(${space.name})` : '';
   }
 
+  /** Fill the second-space menu, keeping the current choice if there is one. */
   #populateDualSelect() {
     const select = this.#dualSelect;
     if (!select) return;
@@ -2078,7 +2080,7 @@ export class ColorSpace3D {
       select.appendChild(opt);
       if (!firstOther && id !== this.#spaceId) firstOther = id;
     }
-    this.#secondarySpaceId = firstOther || this.#spaceId;
+    this.#secondarySpaceId ??= firstOther || this.#spaceId;
     select.value = this.#secondarySpaceId;
   }
 
@@ -2114,6 +2116,11 @@ export class ColorSpace3D {
         // Always redraw for rotation / excludedValue changes (slice plane)
         this.#markDirty();
       })
+    );
+
+    // A loaded ICC profile adds a space
+    this.#unsubs.push(
+      this.#state.subscribe('availableSpaces', () => this.#populateDualSelect())
     );
 
     // Saved colors -> update trace if we are showing it
