@@ -836,7 +836,9 @@ export class AccuracyMeters {
           this.#els.meterGroupOriginal,
           space ? space.components.map(c => c.name) : ['C0', 'C1', 'C2'],
           accuracy.componentDeltas,
-          space ? space.components.map(c => c.range[1] - c.range[0]) : [255, 255, 255],
+          space
+            ? space.components.map(c => c.id === 'h' ? 180 : c.range[1] - c.range[0])
+            : [255, 255, 255],
         );
         break;
       case 'hsb':

@@ -77,6 +77,17 @@ test('sRGB survives a round trip through the Lab-like spaces', () => {
   }
 });
 
+test('hue error is measured the short way round the circle', () => {
+  // Each clips to a hue just past 0.
+  const colors = { lch: [50, 60, 360], oklch: [0.7, 0.16, 360], hsb: [360, 40, 30], hsl: [360, 40, 30] };
+  for (const [id, values] of Object.entries(colors)) {
+    const hue = engine.spaces.get(id).components.findIndex(c => c.id === 'h');
+    const { componentDeltas, hsbDeltas } = engine.getAccuracy(values, id);
+    assert.ok(Math.abs(componentDeltas[hue]) < 1, `${id} hue is off by ${componentDeltas[hue]}`);
+    assert.ok(Math.abs(hsbDeltas[0]) < 1, `HSB hue of the ${id} color is off by ${hsbDeltas[0]}`);
+  }
+});
+
 test('colors outside sRGB survive a round trip through OKLab and OKLCh', () => {
   // Some of these have negative cone responses, where a plain x ** (1/3) is NaN.
   for (const oklch of [[0.7, 0.4, 145], [0.3, 0.4, 264], [0.9, 0.35, 330], [0.05, 0.3, 20]]) {

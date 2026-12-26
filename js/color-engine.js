@@ -1136,15 +1136,18 @@ export class ColorEngine {
 
     // Per-component deltas in original space
     const roundTripped = this.convert(srgbClamped, 'srgb', spaceId);
-    const componentDeltas = values.map((v, i) => roundTripped[i] - v);
+    const { components } = this.spaces.get(spaceId);
+    const componentDeltas = values.map((v, i) =>
+      components[i].id === 'h' ? hueDelta(v, roundTripped[i]) : roundTripped[i] - v);
 
     // HSB deltas
     const hsbOrig    = this.convert(values, spaceId, 'hsb');
     const hsbClamped = srgbToHsb(srgbClamped[0], srgbClamped[1], srgbClamped[2]);
-    let dH = hsbClamped[0] - hsbOrig[0];
-    if (dH > 180)  dH -= 360;
-    if (dH < -180) dH += 360;
-    const hsbDeltas = [dH, hsbClamped[1] - hsbOrig[1], hsbClamped[2] - hsbOrig[2]];
+    const hsbDeltas = [
+      hueDelta(hsbOrig[0], hsbClamped[0]),
+      hsbClamped[1] - hsbOrig[1],
+      hsbClamped[2] - hsbOrig[2],
+    ];
 
     // LMS deltas
     const lmsOrig    = matMul3x3(M_XYZ_TO_LMS, xyzOrig);
@@ -1416,6 +1419,11 @@ function clamp01(v) {
 
 function clampInt(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
+}
+
+/** Signed degrees from one hue to another, the short way round: -180 to 180. */
+function hueDelta(from, to) {
+  return ((to - from) % 360 + 540) % 360 - 180;
 }
 
 /** Number -> 2-digit hex. */
