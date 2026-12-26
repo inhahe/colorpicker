@@ -132,7 +132,7 @@ export const M_OKLMS_TO_XYZ   = invertMatrix3x3(M_XYZ_TO_OKLMS);
 export const M_OKLAB_TO_OKLMS = invertMatrix3x3(M_OKLMS_TO_OKLAB);
 
 // Bradford D65 -> D50 adaptation matrix (computed once).
-export const M_D65_TO_D50 = (() => {
+const M_D65_TO_D50 = (() => {
   const src = matMul3x3(M_BRADFORD, D65);
   const dst = matMul3x3(M_BRADFORD, D50);
   // Diagonal scale in Bradford space, then back.
@@ -148,7 +148,7 @@ export const M_D65_TO_D50 = (() => {
 export const M_D50_TO_D65 = invertMatrix3x3(M_D65_TO_D50);
 
 /** Multiply two 3x3 matrices. */
-function multiplyMatrices(a, b) {
+export function multiplyMatrices(a, b) {
   const r = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
   for (let i = 0; i < 3; i++) {
     for (let j = 0; j < 3; j++) {
@@ -996,6 +996,15 @@ export class ColorEngine {
   toCssLab(xyz) {
     const lab = xyzToLab(matMul3x3(M_D65_TO_D50, xyz), D50);
     return { lab, lch: labToPolar(lab, LCH_ACHROMATIC) };
+  }
+
+  /**
+   * Is the color a gray, one whose hue means nothing?
+   * @param {number[]} xyz
+   * @returns {boolean}
+   */
+  isAchromatic(xyz) {
+    return this.convert(xyz, 'xyz', 'oklch')[1] <= OKLCH_ACHROMATIC;
   }
 
   // -----------------------------------------------------------------------

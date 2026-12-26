@@ -468,8 +468,11 @@ export class Picker2D {
         : this.#engine.convert(color.xyz, 'xyz', picker.spaceId);
       const newExcluded = values[picker.excluded];
       // Relative to the axis: component ranges run from 0.4 wide to 360 wide.
-      const [lo, hi] = space.components[picker.excluded].range;
-      if (Math.abs(newExcluded - picker.excludedValue) > (hi - lo) * 1e-4) {
+      const { id, range: [lo, hi] } = space.components[picker.excluded];
+      const moved = Math.abs(newExcluded - picker.excludedValue) > (hi - lo) * 1e-4;
+      // Every slice at a fixed hue contains all the grays, so a gray keeps the slice.
+      const inEverySlice = id === 'h' && this.#engine.isAchromatic(color.xyz);
+      if (moved && !inEverySlice) {
         this.#state.set('picker.excludedValue', newExcluded);
         return; // picker subscription will re-render and reposition crosshair
       }

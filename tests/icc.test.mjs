@@ -79,6 +79,12 @@ test('Display P3 red matches CSS color(display-p3 1 0 0)', () => {
     assert.ok(Math.abs(xyz[i] - expected) < 5e-4, `component ${i} is ${xyz[i]}`));
 });
 
+test('a table curve takes input outside 0 to 1, as a rotated slice gives it', () => {
+  const profile = makeProfile(SRGB_COLORANTS, SRGB_CURVE);
+  profile.trc = profile.trc.map(() => ({ type: 'lut', values: Float64Array.of(0, 0.2, 1) }));
+  assert.deepEqual(profile.toXYZ([-0.5, 1.6, 3]), profile.toXYZ([0, 1, 1]));
+});
+
 test('every parametric curve type inverts', () => {
   const curves = [
     [0, [2.2]],

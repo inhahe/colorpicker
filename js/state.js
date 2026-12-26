@@ -347,21 +347,26 @@ export class AppState {
    * Adapt stored state to the color spaces this session has. An ICC profile's
    * space lasts only until the page is closed, but colors made with it, and the
    * picker, go on naming it. Such a color falls back to its XYZ, which every
-   * color carries, and the picker to its default.
+   * color carries, and the picker to its default. Imported state can hold
+   * anything, so entries that are not colors are left alone rather than trusted.
    *
    * Call it right after load() or loadFromSnapshot(): it neither notifies nor
    * records undo.
    * @param {(spaceId: string) => boolean} exists
    */
   dropMissingSpaces(exists) {
-    const { currentColor, savedColors, picker } = this.#state;
-    for (const color of [currentColor, ...savedColors]) {
-      if (!exists(color.sourceSpace)) {
+    const { currentColor, savedColors, gradient, triangleGradient, picker } = this.#state;
+    const colors = [
+      currentColor, ...(savedColors ?? []),
+      gradient?.color1, gradient?.color2, ...(triangleGradient?.colors ?? []),
+    ];
+    for (const color of colors) {
+      if (Array.isArray(color?.xyz) && !exists(color.sourceSpace)) {
         color.sourceSpace = 'xyz';
         color.sourceValues = [...color.xyz];
       }
     }
-    if (!exists(picker.spaceId)) this.#state.picker = clone(DEFAULT_STATE.picker);
+    if (!exists(picker?.spaceId)) this.#state.picker = clone(DEFAULT_STATE.picker);
   }
 
   // ---- Saved colors helpers ---------------------------------------------

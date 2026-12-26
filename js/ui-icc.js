@@ -8,7 +8,7 @@
  * Exports: ICCManager, ICCProfile
  */
 
-import { ColorEngine, M_D50_TO_D65, M_D65_TO_D50 } from './color-engine.js';
+import { ColorEngine, M_D50_TO_D65, multiplyMatrices } from './color-engine.js';
 
 // ---------------------------------------------------------------------------
 //  Linear algebra (delegate to ColorEngine statics)
@@ -103,7 +103,8 @@ export class ICCProfile {
     }
 
     // -- Extract transforms --------------------------------------------------
-    this.matrix     = this._parseMatrix(arrayBuffer, view);
+    // The profile's XYZ is relative to D50, the engine's to D65.
+    this.matrix     = multiplyMatrices(M_D50_TO_D65, this._parseMatrix(arrayBuffer, view));
     this.trc        = this._parseTRCs(arrayBuffer, view);
     this.whitePoint = this._parseXYZ(arrayBuffer, view, 'wtpt');
 
@@ -219,7 +220,7 @@ export class ICCProfile {
     }
     // LUT interpolation
     const lut = trc.values;
-    const idx = value * (lut.length - 1);
+    const idx = Math.max(0, Math.min(1, value)) * (lut.length - 1);
     const lo  = Math.floor(idx);
     const hi  = Math.min(lo + 1, lut.length - 1);
     const t   = idx - lo;
@@ -250,8 +251,6 @@ export class ICCProfile {
 
   // -- Conversion ------------------------------------------------------------
 
-  // The profile connection space is relative to D50; the engine's XYZ to D65.
-
   /** Convert profile RGB [0-1] to the engine's XYZ. */
   toXYZ(rgb) {
     const lin = [
@@ -259,12 +258,12 @@ export class ICCProfile {
       this.linearize(1, rgb[1]),
       this.linearize(2, rgb[2]),
     ];
-    return matMul3x3(M_D50_TO_D65, matMul3x3(this.matrix, lin));
+    return matMul3x3(this.matrix, lin);
   }
 
   /** Convert the engine's XYZ to profile RGB [0-1]. */
   fromXYZ(xyz) {
-    const lin = matMul3x3(this.inverseMatrix, matMul3x3(M_D65_TO_D50, xyz));
+    const lin = matMul3x3(this.inverseMatrix, xyz);
     return [
       this.delinearize(0, Math.max(0, Math.min(1, lin[0]))),
       this.delinearize(1, Math.max(0, Math.min(1, lin[1]))),
