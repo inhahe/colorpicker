@@ -10,7 +10,9 @@
  *   SliderGLRenderer  — renders 1D slider gradients
  */
 
-import { M_OKLAB_TO_OKLMS, M_OKLMS_TO_XYZ } from './color-engine.js';
+import {
+  M_SRGB_TO_XYZ, M_XYZ_TO_SRGB, M_ADOBERGB_TO_XYZ, M_LMS_TO_XYZ, M_OKLAB_TO_OKLMS, M_OKLMS_TO_XYZ,
+} from './color-engine.js';
 
 /** A row-major 3x3 matrix as a GLSL mat3 literal (GLSL is column-major). */
 function glslMat3(m) {
@@ -37,48 +39,14 @@ const vec3 D65 = vec3(0.95047, 1.0, 1.08883);
 const float SRGB_THRESH_INV = 0.04045;
 const float SRGB_THRESH_FWD = 0.0031308;
 
-// ---------- Matrices (GLSL mat3 is COLUMN-major) ----------
+// ---------- Matrices ----------
 
-// sRGB linear → XYZ  (row-major in literature, transposed here for GLSL)
-const mat3 M_SRGB_TO_XYZ = mat3(
-  0.4124564, 0.2126729, 0.0193339,   // col 0
-  0.3575761, 0.7151522, 0.1191920,   // col 1
-  0.1804375, 0.0721750, 0.9503041    // col 2
-);
-
-// XYZ → sRGB linear
-const mat3 M_XYZ_TO_SRGB = mat3(
-  3.2404542, -0.9692660,  0.0556434,
- -1.5371385,  1.8760108, -0.2040259,
- -0.4985314,  0.0415560,  1.0572252
-);
-
-// Adobe RGB linear → XYZ
-const mat3 M_ADOBERGB_TO_XYZ = mat3(
-  0.5767309, 0.2973769, 0.0270343,
-  0.1855540, 0.6273491, 0.0706872,
-  0.1881852, 0.0752741, 0.9911085
-);
-
-// XYZ → LMS (Hunt-Pointer-Estevez)
-const mat3 M_XYZ_TO_LMS = mat3(
-  0.4002400, -0.2263000, 0.0,
-  0.7076000,  1.1653200, 0.0,
- -0.0808100,  0.0457000, 0.9182200
-);
-
-// LMS → XYZ (inverse of above)
-const mat3 M_LMS_TO_XYZ = mat3(
-  1.8600666, 0.3612229, 0.0,
- -1.1294801, 0.6388043, 0.0,
-  0.2198983,-0.0000064, 1.0890636
-);
-
-// OKLab → cube root of OKLMS, and OKLMS → XYZ
+const mat3 M_SRGB_TO_XYZ = ${glslMat3(M_SRGB_TO_XYZ)};
+const mat3 M_XYZ_TO_SRGB = ${glslMat3(M_XYZ_TO_SRGB)};
+const mat3 M_ADOBERGB_TO_XYZ = ${glslMat3(M_ADOBERGB_TO_XYZ)};
+const mat3 M_LMS_TO_XYZ = ${glslMat3(M_LMS_TO_XYZ)};
 const mat3 M_OKLAB_TO_OKLMS = ${glslMat3(M_OKLAB_TO_OKLMS)};
 const mat3 M_OKLMS_TO_XYZ = ${glslMat3(M_OKLMS_TO_XYZ)};
-
-// (Bradford D50→D65 matrix removed — Lab now uses D65 directly)
 
 // ---------- sRGB gamma ----------
 

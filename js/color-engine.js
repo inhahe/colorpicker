@@ -16,18 +16,18 @@
  */
 
 // ---------------------------------------------------------------------------
-//  Matrices & constants
+//  Matrices & constants (the exported matrices are also written into the shaders)
 // ---------------------------------------------------------------------------
 
 /** sRGB (IEC 61966-2-1) linear RGB to CIE XYZ (D65). */
-const M_SRGB_TO_XYZ = [
+export const M_SRGB_TO_XYZ = [
   [0.4124564, 0.3575761, 0.1804375],
   [0.2126729, 0.7151522, 0.0721750],
   [0.0193339, 0.1191920, 0.9503041],
 ];
 
 /** Adobe RGB (1998) linear RGB to CIE XYZ (D65). */
-const M_ADOBERGB_TO_XYZ = [
+export const M_ADOBERGB_TO_XYZ = [
   [0.5767309, 0.1855540, 0.1881852],
   [0.2973769, 0.6273491, 0.0752741],
   [0.0270343, 0.0706872, 0.9911085],
@@ -117,9 +117,9 @@ function invertMatrix3x3(m) {
 }
 
 // Pre-compute inverse matrices once at module load.
-const M_XYZ_TO_SRGB    = invertMatrix3x3(M_SRGB_TO_XYZ);
+export const M_XYZ_TO_SRGB = invertMatrix3x3(M_SRGB_TO_XYZ);
 const M_XYZ_TO_ADOBERGB = invertMatrix3x3(M_ADOBERGB_TO_XYZ);
-const M_LMS_TO_XYZ      = invertMatrix3x3(M_XYZ_TO_LMS);
+export const M_LMS_TO_XYZ = invertMatrix3x3(M_XYZ_TO_LMS);
 const M_BRADFORD_INV     = invertMatrix3x3(M_BRADFORD);
 
 // Going through this file's own sRGB matrix, rather than the published
@@ -127,7 +127,6 @@ const M_BRADFORD_INV     = invertMatrix3x3(M_BRADFORD);
 // matrix assumes a very slightly different D65.
 const M_XYZ_TO_OKLMS = multiplyMatrices(M_SRGB_TO_OKLMS, M_XYZ_TO_SRGB);
 
-// Exported for the shaders, so the GPU and the CPU use the same numbers.
 export const M_OKLMS_TO_XYZ   = invertMatrix3x3(M_XYZ_TO_OKLMS);
 export const M_OKLAB_TO_OKLMS = invertMatrix3x3(M_OKLMS_TO_OKLAB);
 

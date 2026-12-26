@@ -70,9 +70,6 @@ that stores a space id has to check that it still exists before using it.
   Ottosson's sRGB-to-LMS one, not through the published XYZ-to-LMS matrix. That
   keeps sRGB grays exactly neutral. It agrees with the CSS Color 4 algorithm to
   about 1e-8.
-- The matrices are exported from `color-engine.js` and written into the shader,
-  so the two implementations cannot drift apart. The older spaces still have
-  their constants typed in twice.
 - LCh and OKLCh share `labToPolar()`, which reports hue 0 for a gray.
 
 ## State
@@ -99,6 +96,8 @@ The 2D picker is one full-screen WebGL draw per slice. What the shader cannot
 draw is computed on the CPU and shown on an overlay canvas: a rotated slice, at
 128×128, and a space the shader does not know, at full resolution. Slider gradients come from one shared off-screen WebGL canvas.
 Colors outside sRGB are clamped per channel after gamma, on both paths.
+The shader's matrices are written into its source from the ones `color-engine.js`
+exports, so the two implementations use the same numbers.
 
 ## Tests
 
