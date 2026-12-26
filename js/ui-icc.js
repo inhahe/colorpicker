@@ -5,10 +5,10 @@
  * device classes with 'RGB ' color space).  Parses rXYZ/gXYZ/bXYZ matrix
  * columns and rTRC/gTRC/bTRC tone response curves (gamma, parametric, LUT).
  *
- * Exports: ICCManager
+ * Exports: ICCManager, ICCProfile
  */
 
-import { ColorEngine } from './color-engine.js';
+import { ColorEngine, M_D50_TO_D65, M_D65_TO_D50 } from './color-engine.js';
 
 // ---------------------------------------------------------------------------
 //  Linear algebra (delegate to ColorEngine statics)
@@ -18,10 +18,39 @@ const matMul3x3      = ColorEngine.matMul3x3;
 const invertMatrix3x3 = ColorEngine.invertMatrix3x3;
 
 // ---------------------------------------------------------------------------
+//  Tone response curves
+// ---------------------------------------------------------------------------
+
+/**
+ * A parametric tone curve in the general form all five ICC function types
+ * reduce to: y = (a*x + b)^g + e from x = d up, and y = c*x + f below it.
+ * The defaults make it a plain gamma.
+ */
+function parametricCurve(g, { a = 1, b = 0, c = 0, d = 0, e = 0, f = 0 } = {}) {
+  return { type: 'para', g, a, b, c, d, e, f };
+}
+
+/** Read an ICC parametricCurveType, which starts at byte `offset` of `view`. */
+function readParametricCurve(view, offset) {
+  const functionType = view.getUint16(offset + 8);
+  const count = [1, 3, 4, 5, 7][functionType];
+  if (!count) throw new Error(`Unknown parametric curve type ${functionType}`);
+  const [g, a, b, p3, p4, p5, p6] = Array.from({ length: count },
+    (_, i) => view.getInt32(offset + 12 + i * 4) / 65536);
+  switch (functionType) {
+    case 0: return parametricCurve(g);
+    case 1: return parametricCurve(g, { a, b, d: -b / a });
+    case 2: return parametricCurve(g, { a, b, d: -b / a, e: p3, f: p3 });
+    case 3: return parametricCurve(g, { a, b, c: p3, d: p4 });
+    case 4: return parametricCurve(g, { a, b, c: p3, d: p4, e: p5, f: p6 });
+  }
+}
+
+// ---------------------------------------------------------------------------
 //  ICCProfile -- binary parser for matrix-based ICC/ICM profiles
 // ---------------------------------------------------------------------------
 
-class ICCProfile {
+export class ICCProfile {
   /**
    * @param {ArrayBuffer} arrayBuffer  Raw .icc/.icm file contents
    */
@@ -122,14 +151,14 @@ class ICCProfile {
   _parseTRCs(buf, view) {
     return ['rTRC', 'gTRC', 'bTRC'].map(tag => {
       const t = this.tags[tag];
-      if (!t) return { type: 'gamma', value: 2.2 }; // fallback
+      if (!t) return parametricCurve(2.2); // fallback
 
       const typeSig = this._readSig(buf, t.offset);
 
       if (typeSig === 'curv') {
         const count = view.getUint32(t.offset + 8);
-        if (count === 0) return { type: 'gamma', value: 1.0 };            // identity
-        if (count === 1) return { type: 'gamma', value: view.getUint16(t.offset + 12) / 256 };
+        if (count === 0) return parametricCurve(1); // identity
+        if (count === 1) return parametricCurve(view.getUint16(t.offset + 12) / 256);
         // Multi-entry LUT
         const lut = new Float64Array(count);
         for (let i = 0; i < count; i++) {
@@ -138,13 +167,9 @@ class ICCProfile {
         return { type: 'lut', values: lut };
       }
 
-      if (typeSig === 'para') {
-        // parametricCurveType -- we only use the gamma from funcType 0
-        const gamma = view.getInt32(t.offset + 12) / 65536;
-        return { type: 'gamma', value: gamma };
-      }
+      if (typeSig === 'para') return readParametricCurve(view, t.offset);
 
-      return { type: 'gamma', value: 2.2 }; // unknown type, safe fallback
+      return parametricCurve(2.2); // unknown type, safe fallback
     });
   }
 
@@ -187,8 +212,10 @@ class ICCProfile {
   /** Apply TRC (linearize): map non-linear [0,1] -> linear [0,1]. */
   linearize(channel, value) {
     const trc = this.trc[channel];
-    if (trc.type === 'gamma') {
-      return Math.pow(Math.max(0, value), trc.value);
+    if (trc.type === 'para') {
+      return value >= trc.d
+        ? Math.pow(Math.max(0, trc.a * value + trc.b), trc.g) + trc.e
+        : trc.c * value + trc.f;
     }
     // LUT interpolation
     const lut = trc.values;
@@ -202,8 +229,12 @@ class ICCProfile {
   /** Inverse TRC (delinearize): map linear [0,1] -> non-linear [0,1]. */
   delinearize(channel, value) {
     const trc = this.trc[channel];
-    if (trc.type === 'gamma') {
-      return Math.pow(Math.max(0, value), 1 / trc.value);
+    if (trc.type === 'para') {
+      if (value >= this.linearize(channel, trc.d)) {
+        return (Math.pow(Math.max(0, value - trc.e), 1 / trc.g) - trc.b) / trc.a;
+      }
+      // Below the join a flat segment has no inverse: take the join itself.
+      return trc.c > 0 ? (value - trc.f) / trc.c : trc.d;
     }
     // Binary search in LUT
     const lut = trc.values;
@@ -219,19 +250,21 @@ class ICCProfile {
 
   // -- Conversion ------------------------------------------------------------
 
-  /** Convert profile RGB [0-1] to PCS XYZ. */
+  // The profile connection space is relative to D50; the engine's XYZ to D65.
+
+  /** Convert profile RGB [0-1] to the engine's XYZ. */
   toXYZ(rgb) {
     const lin = [
       this.linearize(0, rgb[0]),
       this.linearize(1, rgb[1]),
       this.linearize(2, rgb[2]),
     ];
-    return matMul3x3(this.matrix, lin);
+    return matMul3x3(M_D50_TO_D65, matMul3x3(this.matrix, lin));
   }
 
-  /** Convert PCS XYZ to profile RGB [0-1]. */
+  /** Convert the engine's XYZ to profile RGB [0-1]. */
   fromXYZ(xyz) {
-    const lin = matMul3x3(this.inverseMatrix, xyz);
+    const lin = matMul3x3(this.inverseMatrix, matMul3x3(M_D65_TO_D50, xyz));
     return [
       this.delinearize(0, Math.max(0, Math.min(1, lin[0]))),
       this.delinearize(1, Math.max(0, Math.min(1, lin[1]))),

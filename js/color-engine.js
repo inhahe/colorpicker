@@ -132,7 +132,7 @@ export const M_OKLMS_TO_XYZ   = invertMatrix3x3(M_XYZ_TO_OKLMS);
 export const M_OKLAB_TO_OKLMS = invertMatrix3x3(M_OKLMS_TO_OKLAB);
 
 // Bradford D65 -> D50 adaptation matrix (computed once).
-const M_D65_TO_D50 = (() => {
+export const M_D65_TO_D50 = (() => {
   const src = matMul3x3(M_BRADFORD, D65);
   const dst = matMul3x3(M_BRADFORD, D50);
   // Diagonal scale in Bradford space, then back.
@@ -145,6 +145,7 @@ const M_D65_TO_D50 = (() => {
   const tmp = multiplyMatrices(scale, M_BRADFORD);
   return multiplyMatrices(M_BRADFORD_INV, tmp);
 })();
+export const M_D50_TO_D65 = invertMatrix3x3(M_D65_TO_D50);
 
 /** Multiply two 3x3 matrices. */
 function multiplyMatrices(a, b) {
