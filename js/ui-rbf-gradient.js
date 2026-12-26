@@ -218,6 +218,8 @@ export class RBFGradient {
     this.#boundContextMenu = (e) => this.#onContextMenu(e);
     this.#boundDragOver = (e) => this.#onDragOver(e);
     this.#boundDrop = (e) => this.#onDrop(e);
+
+    state.subscribe('rbfGradients', () => this.#refreshLoadDropdown());
   }
 
   // ---- Public API ----------------------------------------------------------
@@ -464,8 +466,6 @@ export class RBFGradient {
     const saved = this.#state.get('rbfGradients') || [];
     saved.push(entry);
     this.#state.set('rbfGradients', saved);
-
-    this.#refreshLoadDropdown();
   }
 
   /** Load a saved gradient: restore points + picker config, enter "use" mode. */
@@ -525,8 +525,6 @@ export class RBFGradient {
 
     saved.splice(index, 1);
     this.#state.set('rbfGradients', saved);
-
-    this.#refreshLoadDropdown();
   }
 
   #createOverlay() {

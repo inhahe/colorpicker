@@ -235,19 +235,9 @@ export class PaletteEditor {
     this.el.canvas.width = CANVAS_WIDTH;
     this.el.canvas.height = CANVAS_HEIGHT;
 
-    // Restore saved palettes from state
-    const saved = this.state.get('paletteEditor.savedPalettes');
-    if (Array.isArray(saved)) {
-      this.savedPalettes = saved.map(entry => ({
-        name: entry.name,
-        palette: entry.palette instanceof Uint8Array
-          ? new Uint8Array(entry.palette)
-          : new Uint8Array(entry.palette || PALETTE_BYTES),
-        controlPoints: Array.isArray(entry.controlPoints)
-          ? entry.controlPoints.map(cp => ({ index: cp.index, color: [...cp.color] }))
-          : [],
-      }));
-    }
+    // Follow the saved palettes in the state, which an import replaces
+    this._readSavedPalettes();
+    this.state.subscribe('paletteEditor.savedPalettes', () => this._readSavedPalettes());
 
     // Initialize to rainbow
     this._applyPreset('Rainbow');
@@ -1102,6 +1092,16 @@ export class PaletteEditor {
 
     this.savedPalettes.push(entry);
     this._persistSavedPalettes();
+  }
+
+  _readSavedPalettes() {
+    this.savedPalettes = this.state.get('paletteEditor.savedPalettes')
+      .filter(entry => Array.isArray(entry?.palette))
+      .map(entry => ({
+        name: entry.name,
+        palette: new Uint8Array(entry.palette),
+        controlPoints: Array.isArray(entry.controlPoints) ? entry.controlPoints : [],
+      }));
   }
 
   _persistSavedPalettes() {
@@ -2215,13 +2215,11 @@ export class PaletteEditor {
       <div style="margin-bottom:8px;">
         <label style="display:block;margin-bottom:4px;color:#8888aa;font-size:11px;">Palette A:</label>
         <select id="blend-pal-a" style="width:100%;padding:4px;background:#252545;color:#e0e0f0;border:1px solid #3a3a5a;border-radius:3px;">
-          ${this.savedPalettes.map((p, i) => `<option value="${i}">${p.name}</option>`).join('')}
         </select>
       </div>
       <div style="margin-bottom:12px;">
         <label style="display:block;margin-bottom:4px;color:#8888aa;font-size:11px;">Palette B:</label>
         <select id="blend-pal-b" style="width:100%;padding:4px;background:#252545;color:#e0e0f0;border:1px solid #3a3a5a;border-radius:3px;">
-          ${this.savedPalettes.map((p, i) => `<option value="${i}" ${i === 1 ? 'selected' : ''}>${p.name}</option>`).join('')}
         </select>
       </div>
       <div style="margin-bottom:12px;">
@@ -2242,6 +2240,11 @@ export class PaletteEditor {
 
     const selectA = dialog.querySelector('#blend-pal-a');
     const selectB = dialog.querySelector('#blend-pal-b');
+    this.savedPalettes.forEach((p, i) => {
+      selectA.add(new Option(p.name, i));
+      selectB.add(new Option(p.name, i));
+    });
+    selectB.value = 1;
     const slider = dialog.querySelector('#blend-slider');
     const pctLabel = dialog.querySelector('#blend-pct');
 
