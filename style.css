@@ -1338,6 +1338,7 @@ select {
    DIALOG: Color Space Picker
    ========================================================================== */
 dialog {
+  margin: auto; /* the reset above cancels the browser's own centering */
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--bg-panel);
