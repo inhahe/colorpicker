@@ -31,6 +31,23 @@ test('state naming a space that is gone falls back to XYZ and the default picker
   assert.equal(state.canUndo(), false);
 });
 
+test('replacing the whole state tells every subscriber its new value', async () => {
+  const state = new AppState();
+  const seen = {};
+  for (const path of ['savedColors', 'picker', 'picker.spaceId', 'gradient.*', '*']) {
+    state.subscribe(path, value => { seen[path] = value; });
+  }
+  const savedColors = [{ xyz: [0.3, 0.2, 0.1], sourceSpace: 'hsb', sourceValues: [10, 20, 30] }];
+  state.loadFromSnapshot({ savedColors, picker: { spaceId: 'lab' } });
+  await new Promise(resolve => setTimeout(resolve));
+
+  assert.deepEqual(seen.savedColors, savedColors);
+  assert.equal(seen.picker.spaceId, 'lab');
+  assert.equal(seen['picker.spaceId'], 'lab');
+  assert.deepEqual(seen['gradient.*'], DEFAULT_STATE.gradient);
+  assert.deepEqual(seen['*'], state.snapshot());
+});
+
 test('imported state with entries that are not colors does not throw', () => {
   const state = new AppState();
   for (const data of [

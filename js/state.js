@@ -462,6 +462,16 @@ export class AppState {
     this.#pendingNotifications.clear();
 
     for (const [changedPath, { newVal, oldVal }] of pending) {
+      // The root path stands for the whole state having been replaced, by
+      // cleanSlate() or loadFromSnapshot(): everyone is told, each with its own value.
+      if (changedPath === '') {
+        for (const path of [...this.#subs.keys()]) {
+          const target = path.replace(/\.?\*$/, '');
+          this.#notifySet(path, target ? getByPath(this.#state, target) : this.#state, null, '');
+        }
+        continue;
+      }
+
       // 1) Exact-match subscribers
       this.#notifySet(changedPath, newVal, oldVal, changedPath);
 
@@ -475,14 +485,9 @@ export class AppState {
       }
       // Top-level wildcard
       this.#notifySet('*', newVal, oldVal, changedPath);
-
-      // 3) Root '' listener (used by cleanSlate to signal full reset)
-      if (changedPath === '') {
-        this.#notifySet('', newVal, oldVal, changedPath);
-      }
     }
 
-    // 4) Global onChange listeners
+    // 3) Global onChange listeners
     for (const cb of this.#globalSubs) {
       try { cb(pending); } catch (err) { console.error('[state] onChange error:', err); }
     }
