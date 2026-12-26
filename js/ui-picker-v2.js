@@ -463,7 +463,9 @@ export class Picker2D {
         ? color.sourceValues
         : this.#engine.convert(color.xyz, 'xyz', picker.spaceId);
       const newExcluded = values[picker.excluded];
-      if (Math.abs(newExcluded - picker.excludedValue) > 0.01) {
+      // Relative to the axis: component ranges run from 0.4 wide to 360 wide.
+      const [lo, hi] = space.components[picker.excluded].range;
+      if (Math.abs(newExcluded - picker.excludedValue) > (hi - lo) * 1e-4) {
         this.#state.set('picker.excludedValue', newExcluded);
         return; // picker subscription will re-render and reposition crosshair
       }
