@@ -2066,21 +2066,26 @@ export class ColorSpace3D {
     this.#spaceLabel.textContent = space ? `(${space.name})` : '';
   }
 
-  /** Fill the second-space menu, keeping the current choice if there is one. */
+  /** Fill the second-space menu, keeping the current choice if it is still offered. */
   #populateDualSelect() {
     const select = this.#dualSelect;
     if (!select) return;
     select.innerHTML = '';
-    // Default secondary to a different space than primary
-    let firstOther = null;
-    for (const [id, def] of this.#engine.spaces) {
+    const spaces = this.#engine.offeredSpaces();
+    for (const space of spaces) {
       const opt = document.createElement('option');
-      opt.value = id;
-      opt.textContent = def.name;
+      opt.value = space.id;
+      opt.textContent = space.name;
       select.appendChild(opt);
-      if (!firstOther && id !== this.#spaceId) firstOther = id;
     }
-    this.#secondarySpaceId ??= firstOther || this.#spaceId;
+    if (!spaces.some(space => space.id === this.#secondarySpaceId)) {
+      // Default secondary to a different space than primary
+      this.#secondarySpaceId = spaces.find(space => space.id !== this.#spaceId).id;
+      if (this.#dualMode) {
+        this.#rebuildSecondary();
+        this.#markDirty();
+      }
+    }
     select.value = this.#secondarySpaceId;
   }
 
@@ -2118,9 +2123,9 @@ export class ColorSpace3D {
       })
     );
 
-    // A loaded ICC profile adds a space
+    // An ICC profile was loaded or forgotten
     this.#unsubs.push(
-      this.#state.subscribe('availableSpaces', () => this.#populateDualSelect())
+      this.#state.subscribe('iccProfiles', () => this.#populateDualSelect())
     );
 
     // Saved colors -> update trace if we are showing it

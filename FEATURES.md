@@ -180,7 +180,8 @@ Load ICC/ICM profile files to add custom color spaces:
 - Handles curv (gamma, LUT) and para (parametric) tone response curves
 - Loaded profile registers as a new color space with sliders, 2D picker, 3D viewer
 - **ICC Profile** button in toolbar opens file picker
-- A profile stays loaded until the page is closed. Colors made with it are kept as XYZ after that; a saved picker view that uses it works again once the profile is reloaded
+- Loaded profiles are **remembered**: they are there again in the next session, along with the colors and picker views that use them, and they travel with Export State / Import State. Only the parts of a profile that the app uses are stored, a few kilobytes
+- **Forget** a profile with its button in the "+" dialog of the Color Models panel. Colors made with it are kept as XYZ from the next session on
 
 ## 3D Color Space Viewer
 
@@ -234,10 +235,10 @@ Interactive WebGL visualization of any color space:
 ## State Persistence
 
 - All settings, saved colors, and palettes persist via localStorage
-- **Clean Slate** resets to defaults but preserves saved colors and palettes
+- **Clean Slate** resets to defaults but preserves saved colors, palettes and ICC profiles
 - **Undo/Redo** stack (max 100 entries) for color and picker changes
-- **Export State** — download the entire session (all color data & settings) as a JSON file
-- **Import State** — restore a previously exported session from JSON
+- **Export State** — download the entire session (all color data, settings & ICC profiles) as a JSON file
+- **Import State** — restore a previously exported session from JSON. Its ICC profiles are added to the ones already loaded
 - Corrupted state (zero XYZ) auto-detected and reset on load
 
 ## Technical

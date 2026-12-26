@@ -51,6 +51,9 @@ class App {
     // Load persisted state (saved colors, palettes, preferences)
     this.state.load();
 
+    // Register the ICC profiles it remembers, before anything looks up a space
+    this.iccManager = new ICCManager(this.state, this.engine);
+
     // Validate loaded color — if XYZ is all zeros or NaN, reset to default
     const loadedColor = this.state.get('currentColor');
     if (!loadedColor || !loadedColor.xyz ||
@@ -65,9 +68,7 @@ class App {
     this.state.dropMissingSpaces(id => this.engine.spaces.has(id));
 
     // Always ensure all color spaces are active (overrides any saved subset)
-    const allSpaces = Array.from(this.engine.spaces.keys()).filter(s => s !== 'xyz');
-    this.state.set('availableSpaces', allSpaces);
-    this.state.set('activeSpaces', allSpaces);
+    this._showAllSpaces();
 
     // Build the panel layout
     this._buildLayout();
@@ -93,6 +94,12 @@ class App {
     this._renderAll();
 
     console.log(`[ColorPicker] Initialized with ${this.engine.spaces.size} color spaces`);
+  }
+
+  /** Show sliders for every space but XYZ, the internal hub. */
+  _showAllSpaces() {
+    const ids = this.engine.offeredSpaces().map(space => space.id);
+    this.state.set('activeSpaces', ids.filter(id => id !== 'xyz'));
   }
 
   // --------------------------------------------------------------------------
@@ -1021,9 +1028,6 @@ class App {
       this.engine
     );
 
-    // --- ICC profile manager ---
-    this.iccManager = new ICCManager(this.state, this.engine);
-
     // --- Color history ---
     this._colorHistory = [];
     this._historyStrip = document.getElementById('color-history-strip');
@@ -1069,11 +1073,10 @@ class App {
 
     // Clean Slate
     $('btn-clean-slate').addEventListener('click', () => {
-      if (confirm('Reset all settings to defaults? (Saved colors and palettes will be kept)')) {
+      if (confirm('Reset all settings to defaults? (Saved colors, palettes and ICC profiles will be kept)')) {
         this.state.cleanSlate();
         // Force all spaces back and re-render everything
-        const allSpaces = Array.from(this.engine.spaces.keys()).filter(s => s !== 'xyz');
-        this.state.set('activeSpaces', allSpaces);
+        this._showAllSpaces();
         this._renderAll();
       }
     });
@@ -1105,11 +1108,10 @@ class App {
           try {
             const data = JSON.parse(reader.result);
             this.state.loadFromSnapshot(data);
+            // From here on the same as in the constructor
+            this.iccManager.restore();
             this.state.dropMissingSpaces(id => this.engine.spaces.has(id));
-            // Re-ensure all color spaces are active (same as constructor)
-            const allSpaces = Array.from(this.engine.spaces.keys()).filter(s => s !== 'xyz');
-            this.state.set('availableSpaces', allSpaces);
-            this.state.set('activeSpaces', allSpaces);
+            this._showAllSpaces();
             this._renderAll();
           } catch (err) {
             console.error('Failed to import session:', err);
@@ -1694,7 +1696,8 @@ class App {
     list.innerHTML = '';
     const activeSpaces = this.state.get('activeSpaces') || [];
 
-    for (const [spaceId, spaceDef] of this.engine.spaces) {
+    for (const spaceDef of this.engine.offeredSpaces()) {
+      const spaceId = spaceDef.id;
       if (spaceId === 'xyz') continue; // XYZ is internal, don't show in picker
 
       const item = document.createElement('div');
@@ -1715,6 +1718,18 @@ class App {
       toggle.className = 'space-toggle';
 
       item.appendChild(info);
+      if (this.iccManager.profiles.has(spaceId)) {
+        const forget = document.createElement('button');
+        forget.className = 'small-btn space-forget';
+        forget.textContent = 'Forget';
+        forget.title = 'Remove this ICC profile. Colors made with it are kept.';
+        forget.addEventListener('click', (e) => {
+          e.stopPropagation(); // the row itself toggles the sliders
+          this.iccManager.forget(spaceId);
+          this._renderSpacePickerList();
+        });
+        item.appendChild(forget);
+      }
       item.appendChild(toggle);
 
       item.addEventListener('click', () => {

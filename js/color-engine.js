@@ -895,6 +895,16 @@ export class ColorEngine {
     });
   }
 
+  /**
+   * The spaces to offer in menus, in order. That is all of them but the ICC
+   * profiles forgotten in this session, which stay registered so that what was
+   * made with them goes on working until the page is closed.
+   * @returns {object[]}
+   */
+  offeredSpaces() {
+    return [...this.spaces.values()].filter(space => !space.forgotten);
+  }
+
   // -----------------------------------------------------------------------
   //  Core conversion
   // -----------------------------------------------------------------------

@@ -56,12 +56,25 @@ chroma) to 360 (hues).
 
 ### ICC profiles
 
-`ICCManager` adds a space to the registry at run time and announces it through
-`availableSpaces`, which the space menus subscribe to. A profile's XYZ is
-relative to D50; `ICCProfile` adapts it to the hub's D65. The space is gone when
-the page closes, while stored colors and picker settings still name it, so
-`AppState.dropMissingSpaces()` runs after every load and import. Anything else
-that stores a space id has to check that it still exists before using it.
+`ICCManager` adds a space to the registry for each profile. A profile's XYZ is
+relative to D50; `ICCProfile` adapts it to the hub's D65.
+
+- The state's `iccProfiles` holds the profiles themselves, as base64, so they are
+  saved, exported and imported with everything else. They are trimmed to the tags
+  `ICCProfile` reads first: a display profile can carry megabytes of tables, and
+  browser storage holds about five. A new tag for `ICCProfile` to read has to go
+  in `USED_TAGS` as well, and profiles stored before that will not have it.
+- The space menus subscribe to `iccProfiles`.
+- A space id ends in a fingerprint of the profile. It is the same in every
+  session and whatever the order of loading, so stored colors, picker views and
+  gradients can name it.
+- `ICCManager.restore()` registers the stored profiles, and
+  `AppState.dropMissingSpaces()` then falls back for colors whose profile is gone.
+  Both run after every load and import, in that order. Anything else that stores a
+  space id has to check that it still exists before using it.
+- A forgotten profile stays in the registry, marked `forgotten`, until the page
+  closes, because undo, the history and the current color may name it. Menus list
+  `engine.offeredSpaces()`, which leaves it out.
 
 ### OKLab and OKLCh
 
@@ -77,7 +90,8 @@ that stores a space id has to check that it still exists before using it.
 `AppState` holds one tree. `set(path, value)` and `batch({path: value})` clone,
 record undo for colors and picker settings, save after 500 ms, and notify
 subscribers once per microtask. A change to `a.b` notifies `a.b`, `a.*` and `a`;
-a change to `a` does not notify `a.b`.
+a change to `a` does not notify `a.b`. Replacing the whole state, as an import
+does, notifies everyone.
 
 - `currentColor` is `{xyz, sourceSpace, sourceValues}`. `sourceValues` are the
   exact numbers the user set, which a round trip through XYZ would lose (the hue

@@ -1396,6 +1396,11 @@ dialog h2 {
   margin-top: 2px;
 }
 
+.space-picker-item .space-forget {
+  margin: 0 10px 0 auto;
+  flex-shrink: 0;
+}
+
 .space-picker-item .space-toggle {
   width: 36px;
   height: 20px;

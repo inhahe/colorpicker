@@ -9,6 +9,7 @@
  */
 
 import { ColorEngine, M_D50_TO_D65, multiplyMatrices } from './color-engine.js';
+import { DEFAULT_STATE } from './state.js';
 
 // ---------------------------------------------------------------------------
 //  Linear algebra (delegate to ColorEngine statics)
@@ -106,7 +107,6 @@ export class ICCProfile {
     // The profile's XYZ is relative to D50, the engine's to D65.
     this.matrix     = multiplyMatrices(M_D50_TO_D65, this._parseMatrix(arrayBuffer, view));
     this.trc        = this._parseTRCs(arrayBuffer, view);
-    this.whitePoint = this._parseXYZ(arrayBuffer, view, 'wtpt');
 
     // Inverse matrix for fromXYZ conversion (compute once)
     this.inverseMatrix = invertMatrix3x3(this.matrix);
@@ -273,21 +273,129 @@ export class ICCProfile {
 }
 
 // ---------------------------------------------------------------------------
+//  Storing profiles
+// ---------------------------------------------------------------------------
+
+/** The tags ICCProfile reads. */
+const USED_TAGS = ['desc', 'rXYZ', 'gXYZ', 'bXYZ', 'rTRC', 'gTRC', 'bTRC'];
+
+/**
+ * Copy a profile with only the tags ICCProfile reads. The others, lookup tables
+ * above all, can run to megabytes, and browser storage holds about five.
+ * @param {ArrayBuffer} buffer  The profile's file
+ * @param {ICCProfile} profile  The same profile, parsed
+ * @returns {Uint8Array}  A valid profile file
+ */
+function compactProfile(buffer, { tags }) {
+  const used = USED_TAGS.filter(signature => tags[signature]);
+  const data = used.map(signature => {
+    const { offset, size } = tags[signature];
+    return new Uint8Array(buffer.slice(offset, offset + size));
+  });
+
+  let size = 132 + used.length * 12;
+  const offsets = data.map(({ length }) => {
+    const offset = size;
+    size += Math.ceil(length / 4) * 4; // tags are aligned to 4 bytes
+    return offset;
+  });
+
+  const bytes = new Uint8Array(size);
+  const view = new DataView(bytes.buffer);
+  bytes.set(new Uint8Array(buffer, 0, 128));
+  view.setUint32(0, size);
+  view.setUint32(128, used.length);
+  used.forEach((signature, i) => {
+    const entry = 132 + i * 12;
+    bytes.set([...signature].map(ch => ch.charCodeAt(0)), entry);
+    view.setUint32(entry + 4, offsets[i]);
+    view.setUint32(entry + 8, data[i].length);
+    bytes.set(data[i], offsets[i]);
+  });
+  return bytes;
+}
+
+function toBase64(bytes) {
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+function fromBase64(text) {
+  return Uint8Array.from(atob(text), ch => ch.charCodeAt(0));
+}
+
+/** A short fingerprint of a string: 32-bit FNV-1a, in hex. */
+function fingerprint(text) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+// ---------------------------------------------------------------------------
 //  ICCManager -- UI integration: file picker, space registration
 // ---------------------------------------------------------------------------
 
 export class ICCManager {
   /**
+   * Registers the profiles that `state` remembers, so create it once the state
+   * is loaded and before anything looks up a space that the state names.
    * @param {import('./state.js').AppState} state
    * @param {ColorEngine} engine
    */
   constructor(state, engine) {
     this.state   = state;
     this.engine  = engine;
-    /** @type {Map<string, ICCProfile>} loaded profiles by space id */
+    /** @type {Map<string, string>} space id -> the profile, as state.iccProfiles holds it */
     this.profiles = new Map();
 
     this._initUI();
+    this.restore();
+  }
+
+  /** Register the profiles in the state. Call it again after an import. */
+  restore() {
+    for (const encoded of this.state.get('iccProfiles')) {
+      try {
+        this._register(encoded);
+      } catch (err) {
+        console.warn('[ICC] Cannot read a remembered profile:', err);
+      }
+    }
+    this._updateTooltip();
+  }
+
+  /**
+   * Stop offering a profile and remembering it. Its space stays registered until
+   * the page is closed, so the current color, undo and the history still work;
+   * from the next session on, what names it falls back to XYZ.
+   * @param {string} spaceId
+   */
+  forget(spaceId) {
+    const encoded = this.profiles.get(spaceId);
+    this.profiles.delete(spaceId);
+    this.engine.spaces.get(spaceId).forgotten = true;
+
+    const changes = {
+      iccProfiles:  this.state.get('iccProfiles').filter(p => p !== encoded),
+      activeSpaces: this.state.get('activeSpaces').filter(id => id !== spaceId),
+    };
+    if (this.state.get('picker.spaceId') === spaceId) {
+      const picker = DEFAULT_STATE.picker;
+      const color = this.engine.convert(this.state.get('currentColor').xyz, 'xyz', picker.spaceId);
+      changes.picker = { ...picker, excludedValue: color[picker.excluded] };
+    }
+    this.state.batch(changes);
+    this._updateTooltip();
+  }
+
+  _updateTooltip() {
+    const btn = document.getElementById('btn-load-icc');
+    if (!btn) return;
+    const names = [...this.profiles.keys()].map(id => this.engine.spaces.get(id).name);
+    btn.title = 'Load ICC/ICM profile' + (names.length ? `. Loaded: ${names.join(', ')}` : '');
   }
 
   _initUI() {
@@ -317,25 +425,41 @@ export class ICCManager {
   }
 
   /**
-   * Load and register an ICC profile from a File object.
+   * Load an ICC profile from a File object, register it, and remember it.
+   * Loading one that is already there changes nothing.
    * @param {File} file
    */
   async _loadProfile(file) {
-    const buf     = await file.arrayBuffer();
-    const profile = new ICCProfile(buf);
+    const buffer  = await file.arrayBuffer();
+    const encoded = toBase64(compactProfile(buffer, new ICCProfile(buffer)));
+    const spaceId = this._register(encoded);
 
-    // Derive a unique space id
-    const baseId = 'icc-' + profile.name.replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
-    let spaceId  = baseId;
-    let n = 2;
-    while (this.engine.spaces.has(spaceId)) {
-      spaceId = baseId + '_' + n++;
-    }
+    this.state.batch({
+      iccProfiles:  [...new Set([...this.state.get('iccProfiles'), encoded])],
+      activeSpaces: [...new Set([...this.state.get('activeSpaces'), spaceId])],
+    });
+    this._updateTooltip();
+  }
 
-    // Register as a color space in the engine
+  /**
+   * Register a profile as a color space in the engine.
+   * @param {string} encoded  The profile, as state.iccProfiles holds it
+   * @returns {string} The space's id. It depends on the profile alone, so what is
+   *   stored with it finds the same profile in any session, in any load order.
+   */
+  _register(encoded) {
+    const profile = new ICCProfile(fromBase64(encoded).buffer);
+    const slug    = profile.name.replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
+    const spaceId = `icc-${slug}-${fingerprint(encoded)}`;
+
+    // Two calibrations of one monitor often carry the same name
+    const taken = this.engine.offeredSpaces().filter(s => s.id !== spaceId).map(s => s.name);
+    let name = profile.name;
+    for (let n = 2; taken.includes(name); n++) name = `${profile.name} (${n})`;
+
     this.engine.spaces.set(spaceId, {
       id: spaceId,
-      name: profile.name,
+      name,
       components: [
         { id: 'r', name: 'R', range: [0, 255], step: 1, defaultValue: 128 },
         { id: 'g', name: 'G', range: [0, 255], step: 1, defaultValue: 128 },
@@ -363,22 +487,8 @@ export class ICCManager {
       },
     });
 
-    this.profiles.set(spaceId, profile);
-
-    // Add to active & available spaces
-    const available = this.state.get('availableSpaces') || [];
-    const active    = this.state.get('activeSpaces') || [];
-    this.state.batch({
-      availableSpaces: [...available, spaceId],
-      activeSpaces:    [...active, spaceId],
-    });
-
-    // Update button tooltip
-    const btn = document.getElementById('btn-load-icc');
-    if (btn) {
-      btn.title = `Loaded: ${profile.name} (${spaceId}). Click to load another.`;
-    }
-
-    console.log(`[ICC] Registered profile "${profile.name}" as space "${spaceId}"`);
+    this.profiles.set(spaceId, encoded);
+    console.log(`[ICC] Registered profile "${name}" as space "${spaceId}"`);
+    return spaceId;
   }
 }

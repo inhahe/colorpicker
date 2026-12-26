@@ -1,11 +1,12 @@
 /**
- * Tests for ICC profile parsing and conversion in js/ui-icc.js.
+ * Tests for ICC profile parsing, conversion and storage in js/ui-icc.js.
  * Run from the project directory with: node --test
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ColorEngine } from '../js/color-engine.js';
-import { ICCProfile } from '../js/ui-icc.js';
+import { AppState, DEFAULT_STATE } from '../js/state.js';
+import { ICCManager, ICCProfile } from '../js/ui-icc.js';
 
 const engine = new ColorEngine();
 
@@ -17,12 +18,15 @@ const P3_COLORANTS   = [[0.51512, 0.24120, -0.00105], [0.29198, 0.69225, 0.04189
 const SRGB_CURVE = [3, [2.4, 1 / 1.055, 0.055 / 1.055, 1 / 12.92, 0.04045]];
 
 /**
- * Build the bytes of a display profile.
+ * Build the file of a display profile.
  * @param {number[][]} colorants  XYZ of red, green and blue
  * @param {[number, number[]]} curve  Parametric function type and its parameters,
  *   used for all three channels
+ * @param {string} [name]  The description, left out if not given
+ * @param {number} [tableSize]  Bytes of lookup table to add, which the app ignores
+ * @returns {ArrayBuffer}
  */
-function makeProfile(colorants, [functionType, params]) {
+function makeFile(colorants, [functionType, params], name, tableSize) {
   const fixed = v => Math.round(v * 65536);
   const ascii = (view, offset, text) =>
     [...text].forEach((ch, i) => view.setUint8(offset + i, ch.charCodeAt(0)));
@@ -39,6 +43,14 @@ function makeProfile(colorants, [functionType, params]) {
     view.setUint16(8, functionType);
     params.forEach((v, k) => view.setInt32(12 + k * 4, fixed(v)));
     tags.push([`${channel}TRC`, view.buffer]);
+  }
+  if (tableSize) tags.unshift(['A2B0', new ArrayBuffer(tableSize)]);
+  if (name) {
+    const view = new DataView(new ArrayBuffer(12 + name.length + 1));
+    ascii(view, 0, 'desc');
+    view.setUint32(8, name.length + 1);
+    ascii(view, 12, name);
+    tags.push(['desc', view.buffer]);
   }
 
   const dataStart = 132 + tags.length * 12;
@@ -58,8 +70,32 @@ function makeProfile(colorants, [functionType, params]) {
     bytes.set(new Uint8Array(data), offset);
     offset += data.byteLength;
   });
-  return new ICCProfile(bytes.buffer);
+  return bytes.buffer;
 }
+
+const makeProfile = (...args) => new ICCProfile(makeFile(...args));
+
+/** Start a session on what an earlier one stored, or on nothing. */
+function startSession(stored = DEFAULT_STATE) {
+  globalThis.document = { getElementById: () => null };
+  const state = new AppState(JSON.parse(JSON.stringify(stored)));
+  const engine = new ColorEngine();
+  const manager = new ICCManager(state, engine);
+  state.dropMissingSpaces(id => engine.spaces.has(id));
+  return {
+    state, engine, manager,
+    /** Load a profile file and return the id of its space. */
+    async load(file) {
+      const before = new Set(manager.profiles.keys());
+      await manager._loadProfile(new Blob([file]));
+      return [...manager.profiles.keys()].find(id => !before.has(id));
+    },
+    offered: () => engine.offeredSpaces().filter(s => s.id.startsWith('icc-')).map(s => s.name),
+  };
+}
+
+const P3_FILE   = makeFile(P3_COLORANTS, SRGB_CURVE, 'Display', 3_000_000);
+const SRGB_FILE = makeFile(SRGB_COLORANTS, SRGB_CURVE, 'Display');
 
 const GRID = [0, 5, 10, 40, 90, 128, 200, 255];
 const COLORS = GRID.flatMap(r => GRID.flatMap(g => GRID.map(b => [r, g, b])));
@@ -99,5 +135,87 @@ test('every parametric curve type inverts', () => {
       const back = profile.delinearize(0, profile.linearize(0, v));
       assert.ok(Math.abs(back - v) < 1e-9, `type ${curve[0]}: ${v} became ${back}`);
     }
+  }
+});
+
+test('a loaded profile is there again in the next session', async () => {
+  const first = startSession();
+  const id = await first.load(P3_FILE);
+  const values = [200, 28, 86];
+  const xyz = first.engine.convert(values, id, 'xyz');
+  first.state.addSavedColor({ xyz, sourceSpace: id, sourceValues: values });
+
+  const next = startSession(first.state.snapshot());
+  assert.deepEqual(next.offered(), ['Display']);
+  assert.deepEqual(next.engine.convert(values, id, 'xyz'), xyz);
+  assert.equal(next.state.get('savedColors')[0].sourceSpace, id);
+});
+
+test('a profile is stored without the tables the app does not read', async () => {
+  const session = startSession();
+  await session.load(P3_FILE);
+  const [stored] = session.state.get('iccProfiles');
+  assert.ok(stored.length < 1000, `${stored.length} characters`);
+});
+
+test('a space id follows the profile, not the order of loading', async () => {
+  const one = startSession(), other = startSession();
+  const p3 = await one.load(P3_FILE), srgb = await one.load(SRGB_FILE);
+  assert.notEqual(p3, srgb);
+  assert.deepEqual(one.offered(), ['Display', 'Display (2)']);
+  assert.equal(await other.load(SRGB_FILE), srgb);
+  assert.equal(await other.load(P3_FILE), p3);
+  // The same file again adds nothing
+  assert.equal(await other.load(P3_FILE), undefined);
+  assert.equal(other.state.get('iccProfiles').length, 2);
+});
+
+test('a forgotten profile works until the session ends, then falls back to XYZ', async () => {
+  const session = startSession();
+  const id = await session.load(P3_FILE), kept = await session.load(SRGB_FILE);
+  const xyz = session.engine.convert([200, 28, 86], id, 'xyz');
+  session.state.set('currentColor', { xyz, sourceSpace: id, sourceValues: [200, 28, 86] });
+  session.state.set('picker.spaceId', id);
+
+  session.manager.forget(id);
+  assert.deepEqual(session.offered(), ['Display (2)']);
+  assert.ok(!session.state.get('activeSpaces').includes(id));
+  assert.equal(session.state.get('picker.spaceId'), DEFAULT_STATE.picker.spaceId);
+  assert.deepEqual(session.engine.convert([200, 28, 86], id, 'xyz'), xyz);
+
+  const next = startSession(session.state.snapshot());
+  assert.deepEqual([...next.manager.profiles.keys()], [kept]);
+  assert.deepEqual(next.state.get('currentColor'), { xyz, sourceSpace: 'xyz', sourceValues: xyz });
+
+  // Loading it again brings it back, in the same session too
+  assert.equal(await session.load(P3_FILE), id);
+  assert.equal(session.offered().length, 2);
+});
+
+test('an imported session adds its profiles to the ones here', async () => {
+  const exported = startSession(), here = startSession();
+  const p3 = await exported.load(P3_FILE), srgb = await here.load(SRGB_FILE);
+  here.state.loadFromSnapshot(exported.state.snapshot());
+  here.manager.restore();
+  assert.deepEqual([...here.manager.profiles.keys()].sort(), [p3, srgb].sort());
+
+  // One exported before profiles were stored leaves them alone
+  here.state.loadFromSnapshot({ savedColors: [] });
+  assert.equal(here.state.get('iccProfiles').length, 2);
+  here.state.cleanSlate();
+  assert.equal(here.state.get('iccProfiles').length, 2);
+});
+
+test('a stored profile that cannot be read does not stop the others', async () => {
+  const session = startSession();
+  await session.load(P3_FILE);
+  const stored = session.state.snapshot();
+  stored.iccProfiles.unshift('not base64!', 'AAAA', null);
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    assert.deepEqual(startSession(stored).offered(), ['Display']);
+  } finally {
+    console.warn = warn;
   }
 });

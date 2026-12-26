@@ -1855,7 +1855,7 @@ export class PickerControls {
     // so the rotation indicator would go stale when only an angle changes.
     this.#unsubs.push(
       state.subscribe('picker', () => this.#updateSelects()),
-      state.subscribe('availableSpaces', () => {
+      state.subscribe('iccProfiles', () => {
         this.#populateSpaceSelect();
         this.#updateSelects();
       }),
@@ -1894,9 +1894,9 @@ export class PickerControls {
   #populateSpaceSelect() {
     const select = this.#elements.spaceSelect;
     select.innerHTML = '';
-    for (const [id, space] of this.#engine.spaces) {
+    for (const space of this.#engine.offeredSpaces()) {
       const opt = document.createElement('option');
-      opt.value = id;
+      opt.value = space.id;
       opt.textContent = space.name;
       select.appendChild(opt);
     }

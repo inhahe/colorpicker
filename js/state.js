@@ -23,7 +23,9 @@ export const DEFAULT_STATE = Object.freeze({
   },
 
   activeSpaces: ['srgb', 'hsb', 'hsl', 'lab', 'lch', 'oklab', 'oklch', 'adobergb', 'cmy', 'lms'],
-  availableSpaces: [],
+
+  // ICC profiles to register as color spaces, each a base64 string (ui-icc.js)
+  iccProfiles: [],
 
   picker: {
     spaceId: 'hsb',
@@ -322,18 +324,20 @@ export class AppState {
   }
 
   /**
-   * Reset to defaults but preserve savedColors, savedPalettes, and
-   * triangle/gradient saved data the user may have built up.
+   * Reset to defaults but preserve what the user has built up: savedColors,
+   * savedPalettes and iccProfiles.
    */
   cleanSlate() {
     const keep = {
       savedColors: clone(this.#state.savedColors),
       savedPalettes: clone(this.#state.paletteEditor?.savedPalettes ?? []),
+      iccProfiles: this.#state.iccProfiles,
     };
 
     this.#state = clone(DEFAULT_STATE);
     this.#state.savedColors = keep.savedColors;
     this.#state.paletteEditor.savedPalettes = keep.savedPalettes;
+    this.#state.iccProfiles = keep.iccProfiles;
 
     this.#undoStack.length = 0;
     this.#redoStack.length = 0;
@@ -344,14 +348,14 @@ export class AppState {
   }
 
   /**
-   * Adapt stored state to the color spaces this session has. An ICC profile's
-   * space lasts only until the page is closed, but colors made with it, and the
-   * picker, go on naming it. Such a color falls back to its XYZ, which every
-   * color carries, and the picker to its default. Imported state can hold
-   * anything, so entries that are not colors are left alone rather than trusted.
+   * Adapt stored state to the color spaces that exist. Colors made with an ICC
+   * profile, and the picker, go on naming its space after the profile has been
+   * forgotten. Such a color falls back to its XYZ, which every color carries,
+   * and the picker to its default. Imported state can hold anything, so entries
+   * that are not colors are left alone rather than trusted.
    *
-   * Call it right after load() or loadFromSnapshot(): it neither notifies nor
-   * records undo.
+   * Call it right after load() or loadFromSnapshot(), once the ICC profiles in
+   * the state are registered: it neither notifies nor records undo.
    * @param {(spaceId: string) => boolean} exists
    */
   dropMissingSpaces(exists) {
@@ -412,10 +416,15 @@ export class AppState {
    * Replace the entire state tree from a snapshot object (e.g. from a
    * previously exported session JSON). Merges with defaults so any keys
    * missing from the snapshot get safe fallback values, then notifies all
-   * subscribers and persists.
+   * subscribers and persists. ICC profiles are the exception: the snapshot's
+   * are added to the ones here, not put in their place.
    */
   loadFromSnapshot(data) {
+    const profiles = this.#state.iccProfiles;
     this.#state = deepMerge(clone(DEFAULT_STATE), clone(data));
+    const added = this.#state.iccProfiles;
+    this.#state.iccProfiles =
+      [...new Set([...profiles, ...(Array.isArray(added) ? added : [])])];
     this.#undoStack.length = 0;
     this.#redoStack.length = 0;
 
