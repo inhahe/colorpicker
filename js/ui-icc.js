@@ -276,7 +276,10 @@ export class ICCProfile {
 //  Storing profiles
 // ---------------------------------------------------------------------------
 
-/** The tags ICCProfile reads. */
+/**
+ * The tags ICCProfile reads. A space's id depends on what is stored, so after a
+ * change here, loading a file again adds it a second time under a new id.
+ */
 const USED_TAGS = ['desc', 'rXYZ', 'gXYZ', 'bXYZ', 'rTRC', 'gTRC', 'bTRC'];
 
 /**
@@ -284,21 +287,25 @@ const USED_TAGS = ['desc', 'rXYZ', 'gXYZ', 'bXYZ', 'rTRC', 'gTRC', 'bTRC'];
  * above all, can run to megabytes, and browser storage holds about five.
  * @param {ArrayBuffer} buffer  The profile's file
  * @param {ICCProfile} profile  The same profile, parsed
- * @returns {Uint8Array}  A valid profile file
+ * @returns {Uint8Array}  A profile file that parses to the same profile
  */
-function compactProfile(buffer, { tags }) {
-  const used = USED_TAGS.filter(signature => tags[signature]);
-  const data = used.map(signature => {
-    const { offset, size } = tags[signature];
-    return new Uint8Array(buffer.slice(offset, offset + size));
-  });
+function compactProfile(buffer, profile) {
+  const used = USED_TAGS.filter(signature => profile.tags[signature]);
 
+  // The three curves are often one piece of data that three tags point at
   let size = 132 + used.length * 12;
-  const offsets = data.map(({ length }) => {
-    const offset = size;
-    size += Math.ceil(length / 4) * 4; // tags are aligned to 4 bytes
-    return offset;
-  });
+  const pieces = new Map(); // where it is in `buffer` -> { data, offset in the copy }
+  for (const signature of used) {
+    const tag = profile.tags[signature];
+    const key = `${tag.offset}:${tag.size}`;
+    if (pieces.has(key)) continue;
+    pieces.set(key, {
+      data: new Uint8Array(buffer.slice(tag.offset, tag.offset + tag.size)),
+      offset: size,
+    });
+    size += Math.ceil(tag.size / 4) * 4; // tags are aligned to 4 bytes
+  }
+  if (size >= buffer.byteLength) return new Uint8Array(buffer);
 
   const bytes = new Uint8Array(size);
   const view = new DataView(bytes.buffer);
@@ -306,13 +313,22 @@ function compactProfile(buffer, { tags }) {
   view.setUint32(0, size);
   view.setUint32(128, used.length);
   used.forEach((signature, i) => {
+    const tag = profile.tags[signature];
+    const { data, offset } = pieces.get(`${tag.offset}:${tag.size}`);
     const entry = 132 + i * 12;
     bytes.set([...signature].map(ch => ch.charCodeAt(0)), entry);
-    view.setUint32(entry + 4, offsets[i]);
-    view.setUint32(entry + 8, data[i].length);
-    bytes.set(data[i], offsets[i]);
+    view.setUint32(entry + 4, offset);
+    view.setUint32(entry + 8, data.length);
+    bytes.set(data, offset);
   });
-  return bytes;
+
+  // ICCProfile goes by a tag's content and not by the size the file gives for it,
+  // so where that size is too small, the copy lacks something: keep the whole file.
+  const essence = ({ name, matrix, trc }) => JSON.stringify([name, matrix, trc]);
+  try {
+    if (essence(new ICCProfile(bytes.buffer)) === essence(profile)) return bytes;
+  } catch { /* not even a profile any more */ }
+  return new Uint8Array(buffer);
 }
 
 function toBase64(bytes) {
@@ -340,8 +356,6 @@ function fingerprint(text) {
 
 export class ICCManager {
   /**
-   * Registers the profiles that `state` remembers, so create it once the state
-   * is loaded and before anything looks up a space that the state names.
    * @param {import('./state.js').AppState} state
    * @param {ColorEngine} engine
    */
@@ -352,12 +366,18 @@ export class ICCManager {
     this.profiles = new Map();
 
     this._initUI();
-    this.restore();
   }
 
-  /** Register the profiles in the state. Call it again after an import. */
+  /**
+   * Register the profiles that the state remembers and that are not there yet.
+   * Call it once state has been loaded or imported, before anything looks up a
+   * space the state names. One that cannot be read is skipped but stays in the
+   * state: better a warning at each start than a parser bug deleting profiles.
+   */
   restore() {
+    const known = new Set(this.profiles.values());
     for (const encoded of this.state.get('iccProfiles')) {
+      if (known.has(encoded)) continue;
       try {
         this._register(encoded);
       } catch (err) {
@@ -375,6 +395,7 @@ export class ICCManager {
    */
   forget(spaceId) {
     const encoded = this.profiles.get(spaceId);
+    if (!encoded) throw new Error(`Not a loaded ICC profile: ${spaceId}`);
     this.profiles.delete(spaceId);
     this.engine.spaces.get(spaceId).forgotten = true;
 

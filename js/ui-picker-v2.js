@@ -1894,7 +1894,11 @@ export class PickerControls {
   #populateSpaceSelect() {
     const select = this.#elements.spaceSelect;
     select.innerHTML = '';
-    for (const space of this.#engine.offeredSpaces()) {
+    const spaces = this.#engine.offeredSpaces();
+    // Undo can bring back the slice of a forgotten ICC profile: name it then
+    const current = this.#engine.spaces.get(this.#state.get('picker.spaceId'));
+    if (current?.forgotten) spaces.push(current);
+    for (const space of spaces) {
       const opt = document.createElement('option');
       opt.value = space.id;
       opt.textContent = space.name;
@@ -1907,7 +1911,12 @@ export class PickerControls {
     const space = this.#engine.spaces.get(picker.spaceId);
     if (!space) return;
 
-    this.#elements.spaceSelect.value = picker.spaceId;
+    const { spaceSelect } = this.#elements;
+    spaceSelect.value = picker.spaceId;
+    if (spaceSelect.value !== picker.spaceId) {
+      this.#populateSpaceSelect();
+      spaceSelect.value = picker.spaceId;
+    }
 
     // Populate axis selects with component names
     for (const [selectEl, currentVal] of [

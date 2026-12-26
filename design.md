@@ -68,10 +68,11 @@ relative to D50; `ICCProfile` adapts it to the hub's D65.
 - A space id ends in a fingerprint of the profile. It is the same in every
   session and whatever the order of loading, so stored colors, picker views and
   gradients can name it.
-- `ICCManager.restore()` registers the stored profiles, and
-  `AppState.dropMissingSpaces()` then falls back for colors whose profile is gone.
-  Both run after every load and import, in that order. Anything else that stores a
-  space id has to check that it still exists before using it.
+- `App._adoptLoadedState()` runs after every load and import.
+  `ICCManager.restore()` registers the stored profiles, and then
+  `AppState.dropMissingSpaces()` falls back for colors whose profile is gone.
+  Anything else that stores a space id has to check that it still exists before
+  using it.
 - A forgotten profile stays in the registry, marked `forgotten`, until the page
   closes, because undo, the history and the current color may name it. Menus list
   `engine.offeredSpaces()`, which leaves it out.
@@ -91,7 +92,13 @@ relative to D50; `ICCProfile` adapts it to the hub's D65.
 record undo for colors and picker settings, save after 500 ms, and notify
 subscribers once per microtask. A change to `a.b` notifies `a.b`, `a.*` and `a`;
 a change to `a` does not notify `a.b`. Replacing the whole state, as an import
-does, notifies everyone.
+does, notifies everyone. So a component that keeps its own copy of something in
+the state has to subscribe to it, or an import passes it by.
+
+Stored and imported state is merged onto `DEFAULT_STATE`, and an object or a list
+in there only accepts another of its kind. Code can rely on that shape, but not on
+what the entries of an imported list are. A new key whose default is `null` is not
+protected this way.
 
 - `currentColor` is `{xyz, sourceSpace, sourceValues}`. `sourceValues` are the
   exact numbers the user set, which a round trip through XYZ would lose (the hue

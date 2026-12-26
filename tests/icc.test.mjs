@@ -81,6 +81,7 @@ function startSession(stored = DEFAULT_STATE) {
   const state = new AppState(JSON.parse(JSON.stringify(stored)));
   const engine = new ColorEngine();
   const manager = new ICCManager(state, engine);
+  manager.restore();
   state.dropMissingSpaces(id => engine.spaces.has(id));
   return {
     state, engine, manager,
@@ -158,6 +159,38 @@ test('a profile is stored without the tables the app does not read', async () =>
   assert.ok(stored.length < 1000, `${stored.length} characters`);
 });
 
+test('a curve that all three channels share is stored once', async () => {
+  const session = startSession();
+  await session.load(SRGB_FILE);
+  const separate = atob(session.state.get('iccProfiles')[0]).length;
+
+  // Point the green and blue curve tags at the red one
+  const view = new DataView(SRGB_FILE.slice(0));
+  const entries = Array.from({ length: view.getUint32(128) }, (_, i) => 132 + i * 12);
+  const name = at => String.fromCharCode(...new Uint8Array(view.buffer, at, 4));
+  const red = entries.find(at => name(at) === 'rTRC');
+  for (const at of entries.filter(at => ['gTRC', 'bTRC'].includes(name(at)))) {
+    view.setUint32(at + 4, view.getUint32(red + 4));
+  }
+  const sharing = startSession();
+  const id = await sharing.load(view.buffer);
+  const shared = atob(sharing.state.get('iccProfiles')[0]).length;
+  assert.equal(separate - shared, 2 * 32); // two curves of 32 bytes
+  assert.equal(sharing.engine.toHex([200, 28, 86], id), '#c81c56');
+});
+
+test('a profile that understates the size of a tag is still read right', async () => {
+  const view = new DataView(P3_FILE.slice(0));
+  for (let i = 0; i < view.getUint32(128); i++) {
+    const at = 132 + i * 12;
+    if (view.getUint8(at + 1) === 'T'.charCodeAt(0)) view.setUint32(at + 8, 12); // the curves
+  }
+  const honest = startSession(), session = startSession();
+  const right = await honest.load(P3_FILE), id = await session.load(view.buffer);
+  const values = [200, 28, 86];
+  assert.deepEqual(session.engine.convert(values, id, 'xyz'), honest.engine.convert(values, right, 'xyz'));
+});
+
 test('a space id follows the profile, not the order of loading', async () => {
   const one = startSession(), other = startSession();
   const p3 = await one.load(P3_FILE), srgb = await one.load(SRGB_FILE);
@@ -192,6 +225,25 @@ test('a forgotten profile works until the session ends, then falls back to XYZ',
   assert.equal(session.offered().length, 2);
 });
 
+test('importing does not rename the profiles that are loaded', async () => {
+  const session = startSession();
+  const first = await session.load(P3_FILE);
+  await session.load(SRGB_FILE);
+  const exported = session.state.snapshot();
+  session.manager.forget(first);
+  session.state.loadFromSnapshot(exported);
+  session.manager.restore();
+  assert.deepEqual(session.offered().sort(), ['Display', 'Display (2)']);
+  const names = id => session.engine.spaces.get(id).name;
+  assert.equal(names(first), 'Display');
+});
+
+test('only a loaded profile can be forgotten', () => {
+  const session = startSession();
+  assert.throws(() => session.manager.forget('srgb'), /Not a loaded ICC profile/);
+  assert.ok(session.engine.offeredSpaces().some(s => s.id === 'srgb'));
+});
+
 test('an imported session adds its profiles to the ones here', async () => {
   const exported = startSession(), here = startSession();
   const p3 = await exported.load(P3_FILE), srgb = await here.load(SRGB_FILE);
@@ -199,8 +251,11 @@ test('an imported session adds its profiles to the ones here', async () => {
   here.manager.restore();
   assert.deepEqual([...here.manager.profiles.keys()].sort(), [p3, srgb].sort());
 
+  assert.deepEqual(here.offered(), ['Display', 'Display (2)']);
+
   // One exported before profiles were stored leaves them alone
-  here.state.loadFromSnapshot({ savedColors: [] });
+  const { iccProfiles, ...old } = startSession().state.snapshot();
+  here.state.loadFromSnapshot(old);
   assert.equal(here.state.get('iccProfiles').length, 2);
   here.state.cleanSlate();
   assert.equal(here.state.get('iccProfiles').length, 2);

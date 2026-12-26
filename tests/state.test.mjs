@@ -4,7 +4,29 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { ColorEngine } from '../js/color-engine.js';
 import { AppState, DEFAULT_STATE } from '../js/state.js';
+
+/** Give Node a localStorage. Returns what is stored in it, by key. */
+function fakeStorage(stored = {}) {
+  globalThis.localStorage = {
+    getItem: key => stored[key] ?? null,
+    setItem: (key, value) => { stored[key] = value; },
+  };
+  return stored;
+}
+
+const KEY = 'colorPickerState';
+const COLOR = { xyz: [0.3, 0.2, 0.1], sourceSpace: 'hsb', sourceValues: [10, 20, 30] };
+
+test('the default color, its XYZ and the slice shown agree', () => {
+  const engine = new ColorEngine();
+  const { currentColor, picker } = DEFAULT_STATE;
+  assert.equal(engine.toHex(currentColor.xyz, 'xyz'), '#4a90d9');
+  assert.equal(engine.toHex(currentColor.sourceValues, currentColor.sourceSpace), '#4a90d9');
+  const slice = engine.convert(currentColor.xyz, 'xyz', picker.spaceId)[picker.excluded];
+  assert.ok(Math.abs(slice - picker.excludedValue) < 0.01);
+});
 
 test('state naming a space that is gone falls back to XYZ and the default picker', () => {
   const xyz = [0.3, 0.2, 0.1];
@@ -37,8 +59,8 @@ test('replacing the whole state tells every subscriber its new value', async () 
   for (const path of ['savedColors', 'picker', 'picker.spaceId', 'gradient.*', '*']) {
     state.subscribe(path, value => { seen[path] = value; });
   }
-  const savedColors = [{ xyz: [0.3, 0.2, 0.1], sourceSpace: 'hsb', sourceValues: [10, 20, 30] }];
-  state.loadFromSnapshot({ savedColors, picker: { spaceId: 'lab' } });
+  const savedColors = [COLOR];
+  state.loadFromSnapshot({ currentColor: COLOR, savedColors, picker: { spaceId: 'lab' } });
   await new Promise(resolve => setTimeout(resolve));
 
   assert.deepEqual(seen.savedColors, savedColors);
@@ -48,15 +70,91 @@ test('replacing the whole state tells every subscriber its new value', async () 
   assert.deepEqual(seen['*'], state.snapshot());
 });
 
-test('imported state with entries that are not colors does not throw', () => {
+test('importing a file that is not a session changes nothing', () => {
+  const stored = fakeStorage();
   const state = new AppState();
-  for (const data of [
-    { savedColors: [null, 7, { sourceSpace: 'icc-gone' }] },
-    { savedColors: null, gradient: null, triangleGradient: null, picker: null },
-  ]) {
-    state.loadFromSnapshot(data);
-    state.dropMissingSpaces(id => id === 'hsb');
-    assert.deepEqual(state.get('savedColors'), data.savedColors);
+  state.addSavedColor(COLOR);
+  state.save();
+  const before = state.snapshot(), storedBefore = stored[KEY];
+  const files = {
+    'an exported layout': [[{ id: 'panel-picker', height: 0 }]],
+    'an exported palette': { name: 'Rainbow', colors: [[255, 0, 0]] },
+    'null': null,
+    'a number': 5,
+  };
+  for (const [what, data] of Object.entries(files)) {
+    assert.throws(() => state.loadFromSnapshot(data), /not made by Export State/, what);
+    assert.deepEqual(state.snapshot(), before, what);
+    assert.equal(stored[KEY], storedBefore, what);
   }
+});
+
+test('imported and stored state always has the shape of the defaults', () => {
+  const broken = {
+    ...DEFAULT_STATE,
+    savedColors: {}, rbfGradients: null, iccProfiles: 'x', gradient: null,
+    triangleGradient: { colors: 5 }, paletteEditor: { savedPalettes: 7 }, picker: { reversed: 1 },
+  };
+  const imported = new AppState();
+  imported.loadFromSnapshot(broken);
+  fakeStorage({ [KEY]: JSON.stringify(broken) });
+  const loaded = new AppState();
+  loaded.load();
+  for (const state of [imported, loaded]) assert.deepEqual(state.snapshot(), DEFAULT_STATE);
+
+  // Entries of a list can still be anything
+  const savedColors = [null, 7, { sourceSpace: 'icc-gone' }, COLOR];
+  imported.loadFromSnapshot({ ...DEFAULT_STATE, savedColors });
+  imported.dropMissingSpaces(id => id === 'hsb' || id === 'srgb');
+  assert.deepEqual(imported.get('savedColors'), savedColors);
+});
+
+test('storage that is not a session counts as no session', () => {
+  // What importing a layout file used to leave behind
+  fakeStorage({ [KEY]: '[[{"id":"panel-picker"}]]' });
+  const state = new AppState();
+  assert.equal(state.load(), false);
+  assert.deepEqual(state.snapshot(), DEFAULT_STATE);
+});
+
+test('a current color without a usable XYZ is replaced by the default', () => {
+  for (const xyz of [[0, 0, 0], [0.1, null, 0.3], [], 'red']) {
+    const state = new AppState();
+    state.loadFromSnapshot({ ...DEFAULT_STATE, currentColor: { ...COLOR, sourceSpace: 'srgb', xyz } });
+    if (xyz !== 'red') assert.deepEqual(state.get('currentColor'), DEFAULT_STATE.currentColor);
+    assert.equal(state.get('currentColor.xyz').length, 3);
+  }
+});
+
+test('Clean Slate keeps what the user has built up', () => {
+  fakeStorage();
+  const mine = {
+    savedColors: [COLOR],
+    rbfGradients: [{ name: 'Sunset', points: [] }],
+    iccProfiles: ['AAAA'],
+    paletteEditor: { savedPalettes: [{ name: 'Mine', palette: [1, 2, 3], controlPoints: [] }] },
+  };
+  const state = new AppState();
+  state.loadFromSnapshot({ ...DEFAULT_STATE, ...mine, picker: { spaceId: 'lab' } });
+  state.cleanSlate();
+  for (const key of ['savedColors', 'rbfGradients', 'iccProfiles']) {
+    assert.deepEqual(state.get(key), mine[key], key);
+  }
+  assert.deepEqual(state.get('paletteEditor.savedPalettes'), mine.paletteEditor.savedPalettes);
   assert.deepEqual(state.get('picker'), DEFAULT_STATE.picker);
+  assert.deepEqual(DEFAULT_STATE.savedColors, [], 'the defaults themselves');
+});
+
+test('full storage is reported once, until saving works again', () => {
+  let full = true, reports = 0;
+  globalThis.localStorage = {
+    setItem() { if (full) throw Object.assign(new Error(), { name: 'QuotaExceededError' }); },
+  };
+  const state = new AppState();
+  state.onStorageFull = () => reports++;
+  state.save(); state.save();
+  assert.equal(reports, 1);
+  full = false; state.save();
+  full = true; state.save();
+  assert.equal(reports, 2);
 });

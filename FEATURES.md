@@ -235,11 +235,12 @@ Interactive WebGL visualization of any color space:
 ## State Persistence
 
 - All settings, saved colors, and palettes persist via localStorage
-- **Clean Slate** resets to defaults but preserves saved colors, palettes and ICC profiles
+- **Clean Slate** resets to defaults but preserves saved colors, palettes, RBF gradients and ICC profiles
 - **Undo/Redo** stack (max 100 entries) for color and picker changes
 - **Export State** — download the entire session (all color data, settings & ICC profiles) as a JSON file
-- **Import State** — restore a previously exported session from JSON. Its ICC profiles are added to the ones already loaded
+- **Import State** — restore a previously exported session from JSON. Its ICC profiles are added to the ones already loaded. Any other file, such as an exported layout, is refused and changes nothing
 - Corrupted state (zero XYZ) auto-detected and reset on load
+- A warning when the browser has no room left to store changes
 
 ## Technical
 

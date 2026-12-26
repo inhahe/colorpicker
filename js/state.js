@@ -11,13 +11,10 @@
 
 // ---- Default state --------------------------------------------------------
 
-// #4A90D9 in sRGB = (74, 144, 217)
-// Approximate CIE XYZ for that blue (D65, 0-1 scale):
-const DEFAULT_XYZ = [0.2188, 0.2224, 0.6851];
-
 export const DEFAULT_STATE = Object.freeze({
+  // #4A90D9, with its CIE XYZ (D65)
   currentColor: {
-    xyz: DEFAULT_XYZ,
+    xyz: [0.2531706683871436, 0.2640954914315711, 0.6939550947702819],
     sourceSpace: 'srgb',
     sourceValues: [74, 144, 217],
   },
@@ -32,7 +29,7 @@ export const DEFAULT_STATE = Object.freeze({
     xAxis: 1,
     yAxis: 2,
     excluded: 0,
-    excludedValue: 0,
+    excludedValue: 210.63, // the hue of currentColor
     reversed: { x: false, y: false },
     rotAngle1: 0,
     rotAngle2: 0,
@@ -149,6 +146,12 @@ export class AppState {
 
   /** Debounced save timer id */
   #saveTimer = null;
+
+  /** Whether the last save did not fit in the browser's storage */
+  #storageFull = false;
+
+  /** Called when saving starts to fail for lack of room. @type {(() => void)|null} */
+  onStorageFull = null;
 
   // -------------------------------------------------------------------
 
@@ -284,9 +287,16 @@ export class AppState {
 
   /** Serialize current state to localStorage. */
   save() {
+    let full = false;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.#state));
-    } catch { /* quota exceeded — silently ignore */ }
+    } catch (err) {
+      // Anything else means there is no storage at all, as with cookies blocked
+      full = err.name === 'QuotaExceededError';
+    }
+    const justFilled = full && !this.#storageFull;
+    this.#storageFull = full;
+    if (justFilled) this.onStorageFull?.();
   }
 
   /**
@@ -305,9 +315,11 @@ export class AppState {
     try {
       saved = JSON.parse(raw);
     } catch { return false; }
+    if (!isPlainObject(saved)) return false;
 
     // Deep merge: defaults as base, saved values overlay
     this.#state = deepMerge(clone(DEFAULT_STATE), saved);
+    this.#resetBrokenColor();
 
     // Slice-plane rotation is a transient exploratory mode, not a preference.
     // While rotated, the 2D picker re-centers its plane on the current color on
@@ -316,43 +328,49 @@ export class AppState {
     // silently leaves the picker in that confusing mode with no obvious cause
     // (the Rot1/Rot2 sliders are easy to nudge by accident, especially on
     // touch). Always start un-rotated; the user can re-rotate deliberately.
-    if (this.#state.picker) {
-      this.#state.picker.rotAngle1 = 0;
-      this.#state.picker.rotAngle2 = 0;
-    }
+    this.#state.picker.rotAngle1 = 0;
+    this.#state.picker.rotAngle2 = 0;
     return true;
+  }
+
+  /** Put the default color in place of a current one without a usable XYZ. */
+  #resetBrokenColor() {
+    const { xyz } = this.#state.currentColor;
+    if (xyz.length !== 3 || !xyz.every(Number.isFinite) || xyz.every(v => v === 0)) {
+      this.#state.currentColor = clone(DEFAULT_STATE.currentColor);
+    }
   }
 
   /**
    * Reset to defaults but preserve what the user has built up: savedColors,
-   * savedPalettes and iccProfiles.
+   * savedPalettes, rbfGradients and iccProfiles.
    */
   cleanSlate() {
-    const keep = {
-      savedColors: clone(this.#state.savedColors),
-      savedPalettes: clone(this.#state.paletteEditor?.savedPalettes ?? []),
-      iccProfiles: this.#state.iccProfiles,
-    };
-
-    this.#state = clone(DEFAULT_STATE);
-    this.#state.savedColors = keep.savedColors;
-    this.#state.paletteEditor.savedPalettes = keep.savedPalettes;
-    this.#state.iccProfiles = keep.iccProfiles;
+    const { savedColors, rbfGradients, iccProfiles, paletteEditor } = this.#state;
+    this.#state = { ...clone(DEFAULT_STATE), savedColors, rbfGradients, iccProfiles };
+    this.#state.paletteEditor.savedPalettes = paletteEditor.savedPalettes;
 
     this.#undoStack.length = 0;
     this.#redoStack.length = 0;
-
-    // Notify everything
-    this.#enqueueNotification('', clone(this.#state), null);
+    this.refresh();
     this.save();
+  }
+
+  /**
+   * Notify as if the value at `path` had just been set, or, without a path, as if
+   * everything had. Nothing changes, so there is no undo entry.
+   */
+  refresh(path = '') {
+    const value = path ? this.get(path) : undefined;
+    this.#enqueueNotification(path, value, value);
   }
 
   /**
    * Adapt stored state to the color spaces that exist. Colors made with an ICC
    * profile, and the picker, go on naming its space after the profile has been
    * forgotten. Such a color falls back to its XYZ, which every color carries,
-   * and the picker to its default. Imported state can hold anything, so entries
-   * that are not colors are left alone rather than trusted.
+   * and the picker to its default. Entries of an imported list that are not
+   * colors are left alone.
    *
    * Call it right after load() or loadFromSnapshot(), once the ICC profiles in
    * the state are registered: it neither notifies nor records undo.
@@ -361,8 +379,8 @@ export class AppState {
   dropMissingSpaces(exists) {
     const { currentColor, savedColors, gradient, triangleGradient, picker } = this.#state;
     const colors = [
-      currentColor, ...(savedColors ?? []),
-      gradient?.color1, gradient?.color2, ...(triangleGradient?.colors ?? []),
+      currentColor, ...savedColors,
+      gradient.color1, gradient.color2, ...triangleGradient.colors,
     ];
     for (const color of colors) {
       if (Array.isArray(color?.xyz) && !exists(color.sourceSpace)) {
@@ -370,7 +388,7 @@ export class AppState {
         color.sourceValues = [...color.xyz];
       }
     }
-    if (!exists(picker?.spaceId)) this.#state.picker = clone(DEFAULT_STATE.picker);
+    if (!exists(picker.spaceId)) this.#state.picker = clone(DEFAULT_STATE.picker);
   }
 
   // ---- Saved colors helpers ---------------------------------------------
@@ -418,18 +436,21 @@ export class AppState {
    * missing from the snapshot get safe fallback values, then notifies all
    * subscribers and persists. ICC profiles are the exception: the snapshot's
    * are added to the ones here, not put in their place.
+   * @throws {Error} if `data` is not a snapshot; the state is then unchanged
    */
   loadFromSnapshot(data) {
+    // Every snapshot has these two. The app also exports layouts and palettes as
+    // JSON, and one of those must not replace everything the user has.
+    if (!isPlainObject(data?.currentColor) || !isPlainObject(data?.picker)) {
+      throw new Error('this file was not made by Export State');
+    }
     const profiles = this.#state.iccProfiles;
-    this.#state = deepMerge(clone(DEFAULT_STATE), clone(data));
-    const added = this.#state.iccProfiles;
-    this.#state.iccProfiles =
-      [...new Set([...profiles, ...(Array.isArray(added) ? added : [])])];
+    this.#state = deepMerge(clone(DEFAULT_STATE), data);
+    this.#state.iccProfiles = [...new Set([...profiles, ...this.#state.iccProfiles])];
+    this.#resetBrokenColor();
     this.#undoStack.length = 0;
     this.#redoStack.length = 0;
-
-    // Notify everything (same pattern as cleanSlate)
-    this.#enqueueNotification('', clone(this.#state), null);
+    this.refresh();
     this.save();
   }
 
@@ -471,8 +492,7 @@ export class AppState {
     this.#pendingNotifications.clear();
 
     for (const [changedPath, { newVal, oldVal }] of pending) {
-      // The root path stands for the whole state having been replaced, by
-      // cleanSlate() or loadFromSnapshot(): everyone is told, each with its own value.
+      // refresh() of everything: each subscriber gets its own value
       if (changedPath === '') {
         for (const path of [...this.#subs.keys()]) {
           const target = path.replace(/\.?\*$/, '');
@@ -527,27 +547,22 @@ export class AppState {
 
 // ---- Deep-merge utility ---------------------------------------------------
 
+function isPlainObject(v) {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
 /**
- * Recursively merge `src` into `base`. Arrays from src replace (not concat).
- * Returns the mutated `base`.
+ * Overlay `src` on `base`, both plain objects, and return the changed `base`.
+ * Arrays replace each other, they are not joined. Where `base` holds an object or
+ * an array, anything of another kind in `src` is passed over. So whatever a file
+ * or the browser's storage holds, merged onto the defaults it has their shape.
  */
 function deepMerge(base, src) {
-  if (src == null || typeof src !== 'object' || Array.isArray(src)) {
-    return src;
-  }
-  if (typeof base !== 'object' || base === null || Array.isArray(base)) {
-    return clone(src);
-  }
-
   for (const key of Object.keys(src)) {
-    if (
-      typeof src[key] === 'object' && src[key] !== null &&
-      !Array.isArray(src[key]) &&
-      typeof base[key] === 'object' && base[key] !== null &&
-      !Array.isArray(base[key])
-    ) {
-      deepMerge(base[key], src[key]);
-    } else {
+    if (key === '__proto__') continue; // JSON can hold it; it would reach every object
+    if (isPlainObject(base[key])) {
+      if (isPlainObject(src[key])) deepMerge(base[key], src[key]);
+    } else if (!Array.isArray(base[key]) || Array.isArray(src[key])) {
       base[key] = clone(src[key]);
     }
   }

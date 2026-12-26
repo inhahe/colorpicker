@@ -48,27 +48,16 @@ class App {
     this.engine = new ColorEngine();
     this.state = new AppState();
 
-    // Load persisted state (saved colors, palettes, preferences)
-    this.state.load();
+    this.state.onStorageFull = () => alert(
+      'The browser has no more room to store what you do here, so changes from now on ' +
+      'will be lost when the page closes. Use Export State to keep them, or make room ' +
+      'by deleting saved colors or forgetting ICC profiles.');
 
-    // Register the ICC profiles it remembers, before anything looks up a space
     this.iccManager = new ICCManager(this.state, this.engine);
 
-    // Validate loaded color — if XYZ is all zeros or NaN, reset to default
-    const loadedColor = this.state.get('currentColor');
-    if (!loadedColor || !loadedColor.xyz ||
-        (loadedColor.xyz[0] === 0 && loadedColor.xyz[1] === 0 && loadedColor.xyz[2] === 0) ||
-        loadedColor.xyz.some(v => isNaN(v))) {
-      this.state.set('currentColor', {
-        xyz: [0.2188, 0.2224, 0.6851],
-        sourceSpace: 'srgb',
-        sourceValues: [74, 144, 217],
-      });
-    }
-    this.state.dropMissingSpaces(id => this.engine.spaces.has(id));
-
-    // Always ensure all color spaces are active (overrides any saved subset)
-    this._showAllSpaces();
+    // Load persisted state (saved colors, palettes, preferences)
+    this.state.load();
+    this._adoptLoadedState();
 
     // Build the panel layout
     this._buildLayout();
@@ -90,10 +79,17 @@ class App {
     this._initDragDrop();
     this._initSpacePickerDialog();
 
-    // Initial render pass
-    this._renderAll();
+    // Bring what depends on the color, such as the picker's slice, in line with it
+    this.state.refresh('currentColor');
 
     console.log(`[ColorPicker] Initialized with ${this.engine.spaces.size} color spaces`);
+  }
+
+  /** Fit state that was just loaded or imported to the spaces there are. */
+  _adoptLoadedState() {
+    this.iccManager.restore(); // first: it adds the spaces that the state may name
+    this.state.dropMissingSpaces(id => this.engine.spaces.has(id));
+    this._showAllSpaces(); // overrides any saved subset
   }
 
   /** Show sliders for every space but XYZ, the internal hub. */
@@ -1073,11 +1069,9 @@ class App {
 
     // Clean Slate
     $('btn-clean-slate').addEventListener('click', () => {
-      if (confirm('Reset all settings to defaults? (Saved colors, palettes and ICC profiles will be kept)')) {
+      if (confirm('Reset all settings to defaults? (Saved colors, palettes, gradients and ICC profiles will be kept)')) {
         this.state.cleanSlate();
-        // Force all spaces back and re-render everything
         this._showAllSpaces();
-        this._renderAll();
       }
     });
 
@@ -1108,11 +1102,7 @@ class App {
           try {
             const data = JSON.parse(reader.result);
             this.state.loadFromSnapshot(data);
-            // From here on the same as in the constructor
-            this.iccManager.restore();
-            this.state.dropMissingSpaces(id => this.engine.spaces.has(id));
-            this._showAllSpaces();
-            this._renderAll();
+            this._adoptLoadedState();
           } catch (err) {
             console.error('Failed to import session:', err);
             alert('Failed to import session: ' + err.message);
@@ -1725,6 +1715,7 @@ class App {
         forget.title = 'Remove this ICC profile. Colors made with it are kept.';
         forget.addEventListener('click', (e) => {
           e.stopPropagation(); // the row itself toggles the sliders
+          if (!confirm(`Forget the ICC profile "${spaceDef.name}"? To use it again you will need its file.`)) return;
           this.iccManager.forget(spaceId);
           this._renderSpacePickerList();
         });
@@ -1827,21 +1818,6 @@ class App {
     }
   }
 
-  // --------------------------------------------------------------------------
-  // Full render pass
-  // --------------------------------------------------------------------------
-
-  _renderAll() {
-    // Each component auto-renders on state changes via subscriptions.
-    // This method is for the initial render and after cleanSlate().
-    // We trigger a synthetic state change to force all components to update.
-    const color = this.state.get('currentColor');
-    this.state.batch({
-      'currentColor.xyz': color.xyz,
-      'currentColor.sourceSpace': color.sourceSpace,
-      'currentColor.sourceValues': color.sourceValues,
-    });
-  }
 }
 
 // ============================================================================
