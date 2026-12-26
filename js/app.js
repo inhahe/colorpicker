@@ -1701,11 +1701,15 @@ class App {
       const isActive = activeSpaces.includes(spaceId);
       item.className = 'space-picker-item' + (isActive ? ' active' : '');
 
+      // As text, not HTML: an ICC profile's name is whatever its file says.
       const info = document.createElement('div');
-      info.innerHTML = `
-        <div class="space-name">${spaceDef.name}</div>
-        <div class="space-desc">${spaceDef.meta?.description?.substring(0, 80) || ''}...</div>
-      `;
+      const name = document.createElement('div');
+      name.className = 'space-name';
+      name.textContent = spaceDef.name;
+      const desc = document.createElement('div');
+      desc.className = 'space-desc';
+      desc.textContent = `${spaceDef.meta?.description?.substring(0, 80) || ''}...`;
+      info.append(name, desc);
 
       const toggle = document.createElement('div');
       toggle.className = 'space-toggle';
