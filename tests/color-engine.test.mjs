@@ -40,6 +40,19 @@ test('OKLCh matches the CSS Color 4 values of the sRGB primaries', () => {
   }
 });
 
+test('CSS lab() and lch() components are relative to D50', () => {
+  // As browsers and the CSS Color 4 sample code give them for these colors.
+  const colors = [
+    [[255, 0, 0], [54.2905,  80.8049,   69.8910], [54.2905, 106.8372,  40.8577]],
+    [[0, 0, 255], [29.5683,  68.2874, -112.0297], [29.5683, 131.2014, 301.3643]],
+  ];
+  for (const [rgb, lab, lch] of colors) {
+    const css = engine.toCssLab(engine.convert(rgb, 'srgb', 'xyz'));
+    assertClose(css.lab, lab, [0.01, 0.01, 0.01], `lab() of rgb ${rgb}`);
+    assertClose(css.lch, lch, [0.01, 0.01, 0.01], `lch() of rgb ${rgb}`);
+  }
+});
+
 test('sRGB grays are neutral, with hue 0, in the polar spaces', () => {
   for (let v = 0; v <= 255; v++) {
     for (const id of ['lch', 'oklch']) {

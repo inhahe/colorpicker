@@ -34,6 +34,9 @@ it is, so every tracked file is published.
 for the info panel. **CIE XYZ, relative to D65, is the hub**: `convert()` always
 goes through it. The order of registration is the order in every menu.
 
+L\*a\*b\* and LCh are relative to D65 too. CSS defines `lab()` and `lch()` relative
+to D50, so the CSS strings come from `toCssLab()`, not from the `lab` space.
+
 The UI is generic over this registry. Sliders, menus, picker axes, number
 formatting and the 3D mapping all come from `components`, so tolerances and
 precisions have to follow `range` and `step`: ranges run from 0.4 wide (OKLCh

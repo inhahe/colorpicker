@@ -67,8 +67,8 @@ const M_OKLMS_TO_OKLAB = [
 /** D65 reference white (CIE 1931 2-deg). */
 const D65 = [0.95047, 1.00000, 1.08883];
 
-/** D50 reference white. */
-const D50 = [0.96422, 1.00000, 0.82521];
+/** D50 reference white, as CSS Color 4 derives it from xy = 0.3457, 0.3585. */
+const D50 = [0.9642957, 1.00000, 0.8251046];
 
 /** sRGB gamma constants. */
 const SRGB_LINEAR_THRESHOLD = 0.0031308;
@@ -146,8 +146,6 @@ const M_D65_TO_D50 = (() => {
   return multiplyMatrices(M_BRADFORD_INV, tmp);
 })();
 
-const M_D50_TO_D65 = invertMatrix3x3(M_D65_TO_D50);
-
 /** Multiply two 3x3 matrices. */
 function multiplyMatrices(a, b) {
   const r = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
@@ -176,7 +174,7 @@ function linearToSrgb(v) {
 }
 
 // ---------------------------------------------------------------------------
-//  L*a*b* helpers (uses D50 by convention, Bradford-adapted from D65)
+//  L*a*b* helpers
 // ---------------------------------------------------------------------------
 
 const LAB_EPSILON = 216 / 24389;   // (6/29)^3
@@ -190,6 +188,12 @@ function labF(t) {
 /** Inverse L*a*b* transfer function. */
 function labFInv(t) {
   return t > 6 / 29 ? t * t * t : (116 * t - 16) / LAB_KAPPA;
+}
+
+/** XYZ to L*a*b*, with `white` the XYZ of the white that both are relative to. */
+function xyzToLab(xyz, white) {
+  const [fx, fy, fz] = xyz.map((v, i) => labF(v / white[i]));
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
 }
 
 // ---------------------------------------------------------------------------
@@ -594,15 +598,7 @@ export class ColorEngine {
           D65[2] * labFInv(fz),
         ];
       },
-      fromXYZ: (xyz) => {
-        const fx = labF(xyz[0] / D65[0]);
-        const fy = labF(xyz[1] / D65[1]);
-        const fz = labF(xyz[2] / D65[2]);
-        const L = 116 * fy - 16;
-        const a = 500 * (fx - fy);
-        const b = 200 * (fy - fz);
-        return [L, a, b];
-      },
+      fromXYZ: (xyz) => xyzToLab(xyz, D65),
       meta: {
         description:
           'CIE 1976 L*a*b* — a perceptually (approximately) uniform color space. ' +
@@ -987,6 +983,18 @@ export class ColorEngine {
   toCSS(values, fromSpaceId) {
     const [r, g, b] = this.toSRGB(values, fromSpaceId);
     return `rgb(${r}, ${g}, ${b})`;
+  }
+
+  /**
+   * The components that CSS lab() and lch() take for a color. CSS defines the
+   * two relative to D50, while this engine's own lab and lch are relative to
+   * D65, so their numbers differ.
+   * @param {number[]} xyz  The color in this engine's XYZ (D65)
+   * @returns {{lab: number[], lch: number[]}}
+   */
+  toCssLab(xyz) {
+    const lab = xyzToLab(matMul3x3(M_D65_TO_D50, xyz), D50);
+    return { lab, lch: labToPolar(lab, LCH_ACHROMATIC) };
   }
 
   // -----------------------------------------------------------------------

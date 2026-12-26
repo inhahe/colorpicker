@@ -68,7 +68,7 @@ A flat-top hexagonal grid of color swatches in its own panel:
 - **Hex input** — type or paste hex values (#RGB or #RRGGBB)
 - **Copy/Paste buttons** — clipboard integration (Ctrl+V also accepts images for palette extraction)
 - **Quick color buttons** — black, white, R, G, B, Y, M, C (clickable and draggable)
-- **CSS formats** — HEX, RGB, HSL, HSB, LAB, LCH, OKLAB, OKLCH — each click-to-copy with green flash. The OKLAB and OKLCH ones also carry colors outside sRGB.
+- **CSS formats** — HEX, RGB, HSL, HSB, LAB, LCH, OKLAB, OKLCH — each click-to-copy with green flash. The last four also carry colors outside sRGB. LAB and LCH are relative to D50, as CSS defines them, so their numbers differ from the D65 ones on the sliders.
 - **WCAG contrast checker** — contrast ratios against white and black text with AAA/AA/Fail ratings
 - **Nearest named color** — closest CSS named color with swatch
 - **Color name search** — type a color name (e.g. "coral", "darkblue") with browser autocomplete from all 148 CSS named colors

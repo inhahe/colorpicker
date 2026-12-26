@@ -192,18 +192,15 @@ export class ColorOutput {
     const [r, g, b] = this.#engine.toSRGB(color.sourceValues, color.sourceSpace);
     const hex = this.#engine.toHex(color.sourceValues, color.sourceSpace).toUpperCase();
 
-    let hsb, hsl, lab;
+    let hsb, hsl;
     try {
       hsb = this.#engine.convert(color.xyz, 'xyz', 'hsb');
       hsl = this.#engine.convert(color.xyz, 'xyz', 'hsl');
-      lab = this.#engine.convert(color.xyz, 'xyz', 'lab');
     } catch {
-      hsb = [0, 0, 0]; hsl = [0, 0, 0]; lab = [0, 0, 0];
+      hsb = [0, 0, 0]; hsl = [0, 0, 0];
     }
 
-    let lch;
-    try { lch = this.#engine.convert(color.xyz, 'xyz', 'lch'); } catch { lch = [0, 0, 0]; }
-
+    const { lab, lch } = this.#engine.toCssLab(color.xyz);
     const oklab = this.#engine.convert(color.xyz, 'xyz', 'oklab');
     const oklch = this.#engine.convert(color.xyz, 'xyz', 'oklch');
 
@@ -213,9 +210,9 @@ export class ColorOutput {
       { label: 'RGB', value: `rgb(${r}, ${g}, ${b})` },
       { label: 'HSL', value: `hsl(${Math.round(hsl[0])}, ${Math.round(hsl[1])}%, ${Math.round(hsl[2])}%)` },
       { label: 'HSB', value: `hsb(${Math.round(hsb[0])}, ${Math.round(hsb[1])}%, ${Math.round(hsb[2])}%)` },
-      { label: 'LAB', value: `lab(${lab[0].toFixed(1)}% ${lab[1].toFixed(1)} ${lab[2].toFixed(1)})` },
-      { label: 'LCH', value: `lch(${lch[0].toFixed(1)}% ${lch[1].toFixed(1)} ${Math.round(lch[2])})` },
-      // Enough decimals to decode, by the CSS spec's math, to the same 8-bit color.
+      // Enough decimals below to decode, by the CSS spec's math, to the same 8-bit color.
+      { label: 'LAB', value: `lab(${fixed(lab[0], 2)}% ${fixed(lab[1], 3)} ${fixed(lab[2], 3)})` },
+      { label: 'LCH', value: `lch(${fixed(lch[0], 2)}% ${fixed(lch[1], 3)} ${fixed(lch[2], 3)})` },
       { label: 'OKLAB', value: `oklab(${fixed(oklab[0] * 100, 2)}% ${fixed(oklab[1], 5)} ${fixed(oklab[2], 5)})` },
       { label: 'OKLCH', value: `oklch(${fixed(oklch[0] * 100, 2)}% ${fixed(oklch[1], 5)} ${fixed(oklch[2], 2)})` },
     ];
