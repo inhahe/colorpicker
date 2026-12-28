@@ -94,7 +94,6 @@ export class Picker2D {
   #cacheKey = '';
   #rafId = 0;
   #dragging = false;
-  #lastPicker = null;
 
   // Overlay for what the shader cannot draw: a rotated slice, or an ICC profile
   #rotOverlay = null;
@@ -149,7 +148,7 @@ export class Picker2D {
 
     // Subscribe to state changes
     this.#unsubs.push(
-      state.subscribe('picker', () => this.#onPickerChange()),
+      state.subscribe('picker', () => this.#scheduleRender()),
       state.subscribe('currentColor', () => this.#onColorChange()),
       state.subscribe('gamutLine', () => this.#scheduleRender()),
     );
@@ -179,9 +178,9 @@ export class Picker2D {
     // Square, clipped so it never grows wider than the pane.
     const size = Math.max(50, Math.min(availW, availH));
 
-    // Size the canvas container. Pin flex-shrink so the flex column can't
-    // squash the height independently of the width (which would break the
-    // 1:1 aspect ratio and make the picker grow wide but not tall).
+    // Size the canvas container. It is in a flex row that may not take from its
+    // width; the row itself keeps its height (flex-shrink in style.css). Either
+    // would break the 1:1 aspect ratio.
     container.style.flexShrink = '0';
     container.style.width = size + 'px';
     container.style.height = size + 'px';
@@ -400,42 +399,33 @@ export class Picker2D {
 
   #pickFromPointer(evt) {
     const picker = this.#state.get('picker');
-    if (!this.#engine.spaces.has(picker.spaceId)) return;
+    const { spaceId } = picker;
+    if (!this.#engine.spaces.has(spaceId)) return;
 
     const { x, y } = canvasPos(this.#canvas, evt);
     // CSS dimensions, since canvasPos returns CSS-space coordinates
     const rect = this.#canvas.getBoundingClientRect();
     const plane = planeOf(picker, this.#engine, this.#state.get('currentColor'));
-    const values = plane(
+    const point = plane(
       x / (rect.width || this.#canvas.width), y / (rect.height || this.#canvas.height));
 
-    this.#state.set('currentColor', {
-      xyz: this.#engine.convert(values, picker.spaceId, 'xyz'),
-      sourceSpace: picker.spaceId,
-      sourceValues: values,
+    // A tilted plane reaches past the ends of the space, where a point can stand for
+    // a saturation of 108%, say. The color is the one shown there, but its values are
+    // the ones the space has for it.
+    const colorOf = values => ({
+      xyz: this.#engine.convert(values, spaceId, 'xyz'), sourceSpace: spaceId, sourceValues: values,
     });
-  }
+    const values = valuesIn(this.#engine, colorOf(point), spaceId);
 
-  #onPickerChange() {
-    const picker = this.#state.get('picker');
-    const last = this.#lastPicker;
-    this.#lastPicker = picker;
-    // The fixed value stands still while the slice is tilted, so once it is level
-    // again it has to follow the color, unless what leveled it also chose a slice.
-    if (last && isTilted(last) && !isTilted(picker) && last.excludedValue === picker.excludedValue) {
-      this.#onColorChange();
-    }
-    this.#scheduleRender();
+    this.#state.batch({
+      currentColor: colorOf(values),
+      // So that the color is still in the slice when it is level again
+      ...(isTilted(picker) ? { 'picker.excludedValue': values[picker.excluded] } : {}),
+    });
   }
 
   #onColorChange() {
     const picker = this.#state.get('picker');
-    // A tilted plane is centered on the current color, wherever that is
-    if (isTilted(picker)) {
-      this.#scheduleRender();
-      return;
-    }
-
     // When the color changes from an external source (hex input, eyedropper,
     // collection click, etc.), sync the excluded value so the 2D picker
     // shows a slice that contains the current color.
@@ -456,7 +446,9 @@ export class Picker2D {
         return; // picker subscription will re-render and reposition crosshair
       }
     }
-    this.#positionCrosshair();
+    // A tilted plane is centered on the color, so it moves with it
+    if (isTilted(picker)) this.#scheduleRender();
+    else this.#positionCrosshair();
   }
 
   // -- Rotation overlay -------------------------------------------------------
@@ -843,13 +835,7 @@ export class ColorSliders {
     const value = clamp(rawValue, comp.range[0], comp.range[1]);
 
     // Get current color in this space
-    const color = this.#state.get('currentColor');
-    let values;
-    if (color.sourceSpace === spaceId) {
-      values = [...color.sourceValues];
-    } else {
-      values = this.#engine.convert(color.xyz, 'xyz', spaceId);
-    }
+    const values = valuesIn(this.#engine, this.#state.get('currentColor'), spaceId);
     values[componentIndex] = value;
 
     const xyz = this.#engine.convert(values, spaceId, 'xyz');
@@ -890,13 +876,7 @@ export class ColorSliders {
 
     for (const [spaceId, group] of this.#groups) {
       try {
-        let values;
-        if (color.sourceSpace === spaceId) {
-          values = [...color.sourceValues];
-        } else {
-          values = this.#engine.convert(color.xyz, 'xyz', spaceId);
-        }
-        this.#updateInputsForSpace(spaceId, values);
+        this.#updateInputsForSpace(spaceId, valuesIn(this.#engine, color, spaceId));
       } catch { /* skip spaces that can't represent this color */ }
     }
 
@@ -945,12 +925,7 @@ export class ColorSliders {
         const space = this.#engine.spaces.get(spaceId);
         if (!space) continue;
 
-        let values;
-        if (color.sourceSpace === spaceId) {
-          values = [...color.sourceValues];
-        } else {
-          values = this.#engine.convert(color.xyz, 'xyz', spaceId);
-        }
+        const values = valuesIn(this.#engine, color, spaceId);
 
         // Check if this space has rotation active
         const picker = this.#state.get('picker');
@@ -1241,6 +1216,7 @@ export class FixedSlider {
     canvas.addEventListener('pointermove', (e) => {
       if (canvas.hasPointerCapture(e.pointerId)) this.#moveTo(e);
     });
+    canvas.addEventListener('mousedown', (e) => e.preventDefault()); // selects no text
 
     for (const path of ['picker', 'currentColor', 'gamutLine']) {
       this.#unsubs.push(state.subscribe(path, () => this.#scheduleRender()));

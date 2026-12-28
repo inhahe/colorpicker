@@ -8,9 +8,9 @@ There is no build step and no dependency. GitHub Pages serves the repository as
 it is, so every tracked file is published.
 
 Browsers keep files for ten minutes without asking. `index.html` therefore gives
-the style sheet and, through an import map, every module a version. **Raise both
-versions with each change to a script or the style sheet**, and list a new module
-there; a test checks the list.
+the style sheet and, through an import map, every module a version, which is a hash
+of them all. **Run `node stamp.mjs` after changing one of them**, and add a new
+module to the list there. The tests fail if either was forgotten.
 
 ## Modules
 

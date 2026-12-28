@@ -80,7 +80,8 @@ vec3 srgbToXYZ(vec3 v) {
 
 // Adobe RGB [0-255] → XYZ
 vec3 adobergbToXYZ(vec3 v) {
-  vec3 lin = pow(clamp(v / 255.0, 0.0, 1.0), vec3(2.19921875));
+  vec3 c = v / 255.0;
+  vec3 lin = sign(c) * pow(abs(c), vec3(2.19921875));
   return M_ADOBERGB_TO_XYZ * lin;
 }
 

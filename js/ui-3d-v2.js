@@ -1719,12 +1719,10 @@ export class ColorSpace3D {
     const { components: comps } = this.#engine.spaces.get(this.#spaceId);
     const plane = planeOf(picker, this.#engine, this.#state.get('currentColor'));
 
-    // Scale the plane large enough to always extend past the cube at any
-    // rotation angle.  cos(angle) shrinks the projection — at 45° it's only
-    // 0.707× the half-range, so the corners fall short of the cube edges.
-    // Multiplying by sqrt(3) ≈ 1.73 guarantees the quad fully encloses the
-    // cube's cross-section at any tilt; Sutherland-Hodgman then clips exactly.
-    const S = 1.7321; // sqrt(3)
+    // Draw much more of the plane than the picker shows. In a cube it is clipped
+    // exactly, so it only has to reach past the cube, wherever its center is. In a
+    // cylinder it is a grid of facets that would wind around it many times.
+    const S = CYLINDER_SPACES[this.#spaceId] ? 1.75 : 20;
     // From a place on the enlarged plane, -1 to 1 from its center, to the view
     const at = (sx, sy) =>
       valueTo3D(plane((1 + sx * S) / 2, (1 + sy * S) / 2), comps, this.#spaceId);

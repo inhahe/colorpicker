@@ -8,7 +8,7 @@
 /**
  * A color's component values in a space. If it was set there, they are the exact
  * ones, which a conversion would lose (the hue of a gray, for one), unless they
- * lie outside the space's ranges, as after a pick on a tilted slice.
+ * lie outside the space's ranges.
  * @param {ColorEngine} engine
  * @param {{xyz: number[], sourceSpace: string, sourceValues: number[]}} color
  * @param {string} spaceId
