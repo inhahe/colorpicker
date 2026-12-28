@@ -52,6 +52,67 @@ function valuesIn(engine, { xyz, sourceSpace, sourceValues }, spaceId) {
     : engine.convert(xyz, 'xyz', spaceId);
 }
 
+/** Is the 2D picker's slice tilted? */
+function isRotated({ rotAngle1, rotAngle2 }) {
+  return Math.abs(rotAngle1 || 0) > 0.5 || Math.abs(rotAngle2 || 0) > 0.5;
+}
+
+/**
+ * What the points of the 2D picker's plane stand for.
+ * @returns {(x: number, y: number) => number[]} From a place on the plane, 0 to 1
+ *   from its left and from its top, to component values
+ */
+function planeOf(picker, engine, color) {
+  const { spaceId, xAxis, yAxis, excluded, reversed } = picker;
+  const { components } = engine.spaces.get(spaceId);
+  const place = (x, y) => [reversed.x ? 1 - x : x, reversed.y ? y : 1 - y]; // top = max
+
+  if (!isRotated(picker)) {
+    const [x0, x1] = components[xAxis].range;
+    const [y0, y1] = components[yAxis].range;
+    return (x, y) => {
+      const [tX, tY] = place(x, y);
+      const values = [0, 0, 0];
+      values[xAxis] = lerp(x0, x1, tX);
+      values[yAxis] = lerp(y0, y1, tY);
+      values[excluded] = picker.excludedValue;
+      return values;
+    };
+  }
+
+  // A tilted plane is centered on the current color. Its two directions, in terms
+  // of (xAxis, yAxis, excluded), are scaled by the components' half-ranges, so
+  // that -1 to 1 spans the full range. Rotation 1 tilts X toward the excluded
+  // component, rotation 2 tilts Y toward it.
+  const half = i => (components[i].range[1] - components[i].range[0]) / 2;
+  const a1 = (picker.rotAngle1 || 0) * Math.PI / 180;
+  const a2 = (picker.rotAngle2 || 0) * Math.PI / 180;
+  const axisX = [Math.cos(a1) * half(xAxis), 0, Math.sin(a1) * half(excluded)];
+  const axisY = [0, Math.cos(a2) * half(yAxis), Math.sin(a2) * half(excluded)];
+  const center = engine.convert(color.xyz, 'xyz', spaceId);
+  return (x, y) => {
+    const [tX, tY] = place(x, y).map(t => t * 2 - 1);
+    const values = [0, 0, 0];
+    [xAxis, yAxis, excluded].forEach((component, i) => {
+      values[component] = center[component] + tX * axisX[i] + tY * axisY[i];
+    });
+    return values;
+  };
+}
+
+/** Where on that plane a color is: [x, y], 0 to 1 from the left and the top. */
+function placeOnPlane(picker, engine, color) {
+  if (isRotated(picker)) return [0.5, 0.5];
+  const { components } = engine.spaces.get(picker.spaceId);
+  const values = valuesIn(engine, color, picker.spaceId);
+  const along = i => mapRange(values[i], ...components[i].range, 0, 1);
+  const [x, y] = [along(picker.xAxis), along(picker.yAxis)];
+  return [
+    clamp(picker.reversed.x ? 1 - x : x, 0, 1),
+    clamp(picker.reversed.y ? y : 1 - y, 0, 1),
+  ];
+}
+
 /** Create a DOM element with optional className and text. */
 function el(tag, className, text) {
   const e = document.createElement(tag);
@@ -217,15 +278,13 @@ export class Picker2D {
     const space = this.#engine.spaces.get(picker.spaceId);
     if (!space) return;
 
-    const rotated = this.#isRotated();
-
-    if (rotated) {
+    if (isRotated(picker)) {
       // Show overlay, render rotated gradient on it
       if (this.#rotOverlay) {
         this.#showOverlay();
-        this.#renderRotatedCPU(picker, space);
+        this.#renderRotatedCPU(picker);
       }
-      this.#positionCrosshairRotated();
+      this.#positionCrosshair();
       return;
     }
 
@@ -242,7 +301,7 @@ export class Picker2D {
       const cacheKey = `${picker.spaceId}|${picker.xAxis}|${picker.yAxis}|${picker.excluded}|${picker.excludedValue}|${picker.reversed.x}|${picker.reversed.y}|${w}|${h}`;
       if (cacheKey !== this.#cacheKey) {
         this.#cacheKey = cacheKey;
-        this.#cachedImageData = this.#buildGradientCPU(picker, space, w, h);
+        this.#cachedImageData = this.#buildGradientCPU(picker, w, h);
       }
       (this.#ctx ?? this.#rotCtx).putImageData(this.#cachedImageData, 0, 0);
     }
@@ -260,34 +319,16 @@ export class Picker2D {
     }
   }
 
-  /** CPU fallback: per-pixel color conversion (slow but always works) */
-  #buildGradientCPU(picker, space, w, h) {
+  /** The plane's pixels, converted one by one (slow but always works). */
+  #buildGradientCPU(picker, w, h) {
     const imageData = new ImageData(w, h);
     const data = imageData.data;
-    const { xAxis, yAxis, excluded, excludedValue, reversed } = picker;
-
-    const xRange = space.components[xAxis].range;
-    const yRange = space.components[yAxis].range;
+    const plane = planeOf(picker, this.#engine, this.#state.get('currentColor'));
 
     for (let py = 0; py < h; py++) {
-      const tY = py / (h - 1);
-      const yVal = reversed.y
-        ? lerp(yRange[0], yRange[1], tY)
-        : lerp(yRange[1], yRange[0], tY);
-
       for (let px = 0; px < w; px++) {
-        const tX = px / (w - 1);
-        const xVal = reversed.x
-          ? lerp(xRange[1], xRange[0], tX)
-          : lerp(xRange[0], xRange[1], tX);
-
-        const values = [0, 0, 0];
-        values[xAxis] = xVal;
-        values[yAxis] = yVal;
-        values[excluded] = excludedValue;
-
         // toSRGB already does gamma-then-clamp (smooth gamut boundary)
-        const [r, g, b] = this.#engine.toSRGB(values, picker.spaceId);
+        const [r, g, b] = this.#engine.toSRGB(plane(px / (w - 1), py / (h - 1)), picker.spaceId);
         const idx = (py * w + px) * 4;
         data[idx] = r; data[idx+1] = g; data[idx+2] = b; data[idx+3] = 255;
       }
@@ -299,42 +340,17 @@ export class Picker2D {
 
   #positionCrosshair() {
     const picker = this.#state.get('picker');
-    const space = this.#engine.spaces.get(picker.spaceId);
-    if (!space) return;
-
-    const color = this.#state.get('currentColor');
-    const values = this.#engine.convert(color.xyz, 'xyz', picker.spaceId);
-
-    const xComp = space.components[picker.xAxis];
-    const yComp = space.components[picker.yAxis];
-
-    // Use CSS dimensions for positioning (crosshair is in CSS space)
-    const cw = this.#canvas.clientWidth || this.#canvas.width;
-    const ch = this.#canvas.clientHeight || this.#canvas.height;
-
-    // Map component value to normalized 0-1 position
-    let tX = (values[picker.xAxis] - xComp.range[0]) / (xComp.range[1] - xComp.range[0]);
-    if (picker.reversed.x) tX = 1 - tX;
-
-    let tY = (values[picker.yAxis] - yComp.range[0]) / (yComp.range[1] - yComp.range[0]);
-    // Default: top = max, bottom = min
-    if (!picker.reversed.y) tY = 1 - tY;
-
-    const px = clamp(tX * cw, 0, cw);
-    const py = clamp(tY * ch, 0, ch);
-
-    this.#crosshair.style.left = `${px}px`;
-    this.#crosshair.style.top = `${py}px`;
+    if (!this.#engine.spaces.has(picker.spaceId)) return;
+    const [x, y] = placeOnPlane(picker, this.#engine, this.#state.get('currentColor'));
+    this.#crosshair.style.left = `${x * 100}%`;
+    this.#crosshair.style.top = `${y * 100}%`;
   }
 
   // -- Private: mouse interaction -------------------------------------------
 
   #onPointerDown(evt) {
     this.#dragging = true;
-    const rotated = this.#isRotated();
-    const pick = rotated
-      ? (e) => this.#pickFromPointerRotated(e)
-      : (e) => this.#pickFromPointer(e);
+    const pick = (e) => this.#pickFromPointer(e);
     pick(evt);
 
     const canvas = this.#canvas;
@@ -420,39 +436,18 @@ export class Picker2D {
   }
 
   #pickFromPointer(evt) {
-    const { x, y } = canvasPos(this.#canvas, evt);
     const picker = this.#state.get('picker');
-    const space = this.#engine.spaces.get(picker.spaceId);
-    if (!space) return;
+    if (!this.#engine.spaces.has(picker.spaceId)) return;
 
-    // Use CSS dimensions since canvasPos returns CSS-space coordinates
+    const { x, y } = canvasPos(this.#canvas, evt);
+    // CSS dimensions, since canvasPos returns CSS-space coordinates
     const rect = this.#canvas.getBoundingClientRect();
-    const w = rect.width || this.#canvas.width;
-    const h = rect.height || this.#canvas.height;
-
-    const tX = x / w;
-    const tY = y / h;
-
-    const xComp = space.components[picker.xAxis];
-    const yComp = space.components[picker.yAxis];
-
-    const xVal = picker.reversed.x
-      ? lerp(xComp.range[1], xComp.range[0], tX)
-      : lerp(xComp.range[0], xComp.range[1], tX);
-
-    const yVal = picker.reversed.y
-      ? lerp(yComp.range[0], yComp.range[1], tY)
-      : lerp(yComp.range[1], yComp.range[0], tY);
-
-    const values = [0, 0, 0];
-    values[picker.xAxis] = xVal;
-    values[picker.yAxis] = yVal;
-    values[picker.excluded] = picker.excludedValue;
-
-    const xyz = this.#engine.convert(values, picker.spaceId, 'xyz');
+    const plane = planeOf(picker, this.#engine, this.#state.get('currentColor'));
+    const values = plane(
+      x / (rect.width || this.#canvas.width), y / (rect.height || this.#canvas.height));
 
     this.#state.set('currentColor', {
-      xyz,
+      xyz: this.#engine.convert(values, picker.spaceId, 'xyz'),
       sourceSpace: picker.spaceId,
       sourceValues: values,
     });
@@ -461,7 +456,7 @@ export class Picker2D {
   #onColorChange() {
     // When rotated, the plane is always centered on the current color,
     // so just re-render. No excluded-value sync needed.
-    if (this.#isRotated()) {
+    if (isRotated(this.#state.get('picker'))) {
       this.#scheduleRender();
       return;
     }
@@ -495,11 +490,6 @@ export class Picker2D {
 
   // -- Rotation overlay -------------------------------------------------------
 
-  #isRotated() {
-    const picker = this.#state.get('picker');
-    return Math.abs(picker.rotAngle1 || 0) > 0.5 || Math.abs(picker.rotAngle2 || 0) > 0.5;
-  }
-
   #createRotOverlay() {
     const container = this.#canvas.parentElement;
     if (!container) return;
@@ -530,57 +520,13 @@ export class Picker2D {
     }, { passive: false });
   }
 
-  #computeRotatedAxes(picker, space) {
-    const a1 = (picker.rotAngle1 || 0) * Math.PI / 180;
-    const a2 = (picker.rotAngle2 || 0) * Math.PI / 180;
-    const comps = space.components;
-    const xHalf = (comps[picker.xAxis].range[1] - comps[picker.xAxis].range[0]) / 2;
-    const yHalf = (comps[picker.yAxis].range[1] - comps[picker.yAxis].range[0]) / 2;
-    const eHalf = (comps[picker.excluded].range[1] - comps[picker.excluded].range[0]) / 2;
-
-    const c1 = Math.cos(a1), s1 = Math.sin(a1);
-    const c2 = Math.cos(a2), s2 = Math.sin(a2);
-
-    // axisX/axisY are 3-vectors in (xAxis, yAxis, excluded) local space,
-    // scaled by component half-ranges so t in [-1,+1] spans the full range.
-    // Rotation 1 tilts X toward excluded; Rotation 2 tilts Y toward excluded.
-    const axisX = [c1 * xHalf, 0, s1 * eHalf];
-    const axisY = [0, c2 * yHalf, s2 * eHalf];
-
-    return { axisX, axisY };
-  }
-
-  #renderRotatedCPU(picker, space) {
+  #renderRotatedCPU(picker) {
     const overlay = this.#rotOverlay;
     if (!overlay) return;
 
     // Render at reduced resolution for performance, then scale up
     const RES = 128;
-    const { axisX, axisY } = this.#computeRotatedAxes(picker, space);
-
-    const color = this.#state.get('currentColor');
-    const center = this.#engine.convert(color.xyz, 'xyz', picker.spaceId);
-
-    const imageData = this.#rotCtx.createImageData(RES, RES);
-    const data = imageData.data;
-
-    for (let py = 0; py < RES; py++) {
-      const tY = (py / (RES - 1)) * 2 - 1;
-      const yFlip = picker.reversed.y ? tY : -tY; // top=max by default
-      for (let px = 0; px < RES; px++) {
-        const tX = (px / (RES - 1)) * 2 - 1;
-        const xFlip = picker.reversed.x ? -tX : tX;
-
-        const values = [0, 0, 0];
-        values[picker.xAxis]   = center[picker.xAxis]   + xFlip * axisX[0] + yFlip * axisY[0];
-        values[picker.yAxis]   = center[picker.yAxis]   + xFlip * axisX[1] + yFlip * axisY[1];
-        values[picker.excluded] = center[picker.excluded] + xFlip * axisX[2] + yFlip * axisY[2];
-
-        const [r, g, b] = this.#engine.toSRGB(values, picker.spaceId);
-        const idx = (py * RES + px) * 4;
-        data[idx] = r; data[idx+1] = g; data[idx+2] = b; data[idx+3] = 255;
-      }
-    }
+    const imageData = this.#buildGradientCPU(picker, RES, RES);
 
     // Draw at low res, then stretch to full canvas with smoothing
     const tmpCanvas = document.createElement('canvas');
@@ -592,77 +538,10 @@ export class Picker2D {
     this.#rotCtx.imageSmoothingEnabled = true;
     this.#rotCtx.drawImage(tmpCanvas, 0, 0, w, h);
   }
-
-  #positionCrosshairRotated() {
-    const picker = this.#state.get('picker');
-    const space = this.#engine.spaces.get(picker.spaceId);
-    if (!space) return;
-
-    const { axisX, axisY } = this.#computeRotatedAxes(picker, space);
-    const color = this.#state.get('currentColor');
-    const center = this.#engine.convert(color.xyz, 'xyz', picker.spaceId);
-    const values = this.#engine.convert(color.xyz, 'xyz', picker.spaceId);
-
-    // delta from center in each local axis
-    const dx = values[picker.xAxis] - center[picker.xAxis];
-    const dy = values[picker.yAxis] - center[picker.yAxis];
-
-    // For the center point itself, delta is 0 => crosshair at canvas center
-    const cw = this.#canvas.clientWidth || this.#canvas.width;
-    const ch = this.#canvas.clientHeight || this.#canvas.height;
-
-    // Project: solve for tX, tY from the axis vectors (least-squares 2-component)
-    const lenXsq = axisX[0]*axisX[0] + axisX[1]*axisX[1];
-    const lenYsq = axisY[0]*axisY[0] + axisY[1]*axisY[1];
-    let tX = lenXsq > 1e-10 ? (dx * axisX[0] + dy * axisX[1]) / lenXsq : 0;
-    let tY = lenYsq > 1e-10 ? (dx * axisY[0] + dy * axisY[1]) / lenYsq : 0;
-
-    if (picker.reversed.x) tX = -tX;
-    if (!picker.reversed.y) tY = -tY;
-
-    const px = clamp((tX + 1) / 2 * cw, 0, cw);
-    const py = clamp((tY + 1) / 2 * ch, 0, ch);
-
-    this.#crosshair.style.left = `${px}px`;
-    this.#crosshair.style.top = `${py}px`;
-  }
-
-  #pickFromPointerRotated(evt) {
-    const target = this.#rotOverlay || this.#canvas;
-    const { x, y } = canvasPos(target, evt);
-    const picker = this.#state.get('picker');
-    const space = this.#engine.spaces.get(picker.spaceId);
-    if (!space) return;
-
-    const rect = target.getBoundingClientRect();
-    const w = rect.width || target.width;
-    const h = rect.height || target.height;
-
-    let tX = (x / w) * 2 - 1;
-    let tY = (y / h) * 2 - 1;
-    if (picker.reversed.x) tX = -tX;
-    if (!picker.reversed.y) tY = -tY;
-
-    const { axisX, axisY } = this.#computeRotatedAxes(picker, space);
-    const color = this.#state.get('currentColor');
-    const center = this.#engine.convert(color.xyz, 'xyz', picker.spaceId);
-
-    const values = [0, 0, 0];
-    values[picker.xAxis]   = center[picker.xAxis]   + tX * axisX[0] + tY * axisY[0];
-    values[picker.yAxis]   = center[picker.yAxis]   + tX * axisX[1] + tY * axisY[1];
-    values[picker.excluded] = center[picker.excluded] + tX * axisX[2] + tY * axisY[2];
-
-    const xyz = this.#engine.convert(values, picker.spaceId, 'xyz');
-    this.#state.set('currentColor', {
-      xyz,
-      sourceSpace: picker.spaceId,
-      sourceValues: values,
-    });
-  }
 }
 
 // ---------------------------------------------------------------------------
-//  2. AxisSliders — X and Y axis gradient sliders along the picker edges
+//  2. AxisSliders — The plane's row and column through the crosshair, at its edges
 // ---------------------------------------------------------------------------
 
 export class AxisSliders {
@@ -729,77 +608,29 @@ export class AxisSliders {
   }
 
   #renderInternal() {
-    this.#renderXSlider();
-    this.#renderYSlider();
-  }
-
-  #renderXSlider() {
     const picker = this.#state.get('picker');
-    const space = this.#engine.spaces.get(picker.spaceId);
-    if (!space) return;
+    if (!this.#engine.spaces.has(picker.spaceId)) return;
 
     const color = this.#state.get('currentColor');
-    const currentValues = this.#engine.convert(color.xyz, 'xyz', picker.spaceId);
-
-    const w = this.#xCanvas.width;
-    const h = this.#xCanvas.height;
-    const imageData = this.#xCtx.createImageData(w, h);
-    const data = imageData.data;
-
-    const xComp = space.components[picker.xAxis];
-
-    for (let px = 0; px < w; px++) {
-      const tX = px / (w - 1);
-      const xVal = picker.reversed.x
-        ? lerp(xComp.range[1], xComp.range[0], tX)
-        : lerp(xComp.range[0], xComp.range[1], tX);
-
-      const values = [...currentValues];
-      values[picker.xAxis] = xVal;
-
-      const [r, g, b] = this.#engine.toSRGB(values, picker.spaceId);
-      // Write the same color to every row in this column
-      for (let py = 0; py < h; py++) {
-        const idx = (py * w + px) * 4;
-        data[idx] = r; data[idx+1] = g; data[idx+2] = b; data[idx+3] = 255;
-      }
-    }
-    this.#xCtx.putImageData(imageData, 0, 0);
+    const plane = planeOf(picker, this.#engine, color);
+    const [x, y] = placeOnPlane(picker, this.#engine, color);
+    this.#renderSlider(this.#xCtx, picker.spaceId, t => plane(t, y));
+    this.#renderSlider(this.#yCtx, picker.spaceId, t => plane(x, t), true);
   }
 
-  #renderYSlider() {
-    const picker = this.#state.get('picker');
-    const space = this.#engine.spaces.get(picker.spaceId);
-    if (!space) return;
-
-    const color = this.#state.get('currentColor');
-    const currentValues = this.#engine.convert(color.xyz, 'xyz', picker.spaceId);
-
-    const w = this.#yCanvas.width;
-    const h = this.#yCanvas.height;
-    const imageData = this.#yCtx.createImageData(w, h);
-    const data = imageData.data;
-
-    const yComp = space.components[picker.yAxis];
-
-    for (let py = 0; py < h; py++) {
-      const tY = py / (h - 1);
-      const yVal = picker.reversed.y
-        ? lerp(yComp.range[0], yComp.range[1], tY)
-        : lerp(yComp.range[1], yComp.range[0], tY);
-
-      const values = [...currentValues];
-      values[picker.yAxis] = yVal;
-
-      const [r, g, b] = this.#engine.toSRGB(values, picker.spaceId);
-      // Write the same color to every column in this row
-      const rowStart = py * w * 4;
-      for (let px = 0; px < w; px++) {
-        const idx = rowStart + px * 4;
-        data[idx] = r; data[idx+1] = g; data[idx+2] = b; data[idx+3] = 255;
-      }
+  /**
+   * @param {(t: number) => number[]} valuesAt  From a place on the slider, 0 to 1
+   *   from its left or top, to component values
+   */
+  #renderSlider(ctx, spaceId, valuesAt, vertical = false) {
+    const { width, height } = ctx.canvas;
+    const length = vertical ? height : width;
+    for (let i = 0; i < length; i++) {
+      const [r, g, b] = this.#engine.toSRGB(valuesAt(i / (length - 1)), spaceId);
+      ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+      if (vertical) ctx.fillRect(0, i, width, 1);
+      else ctx.fillRect(i, 0, 1, height);
     }
-    this.#yCtx.putImageData(imageData, 0, 0);
   }
 }
 

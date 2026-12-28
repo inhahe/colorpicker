@@ -118,10 +118,13 @@ protected this way.
 
 The 2D picker is one full-screen WebGL draw per slice. What the shader cannot
 draw is computed on the CPU and shown on an overlay canvas: a rotated slice, at
-128×128, and a space the shader does not know, at full resolution. Slider gradients come from one shared off-screen WebGL canvas.
+128×128, and a space the shader does not know, at full resolution. The gradients of the models' sliders come from one shared off-screen WebGL canvas.
 Colors outside sRGB are clamped per channel after gamma, on both paths. The plane
 and all the sliders show them the same way, without marking them: a slider beside
-the plane is the row or column of it that runs through the crosshair.
+the plane is the row or column of it that runs through the crosshair. `planeOf()`
+in `ui-picker-v2.js` is the one place that says which color a point of the plane
+stands for, tilted or not. Clicks, the sliders and drawing on the CPU all go
+through it; the shader does the same for a slice that is not tilted.
 The shader's matrices are written into its source from the ones `color-engine.js`
 exports, so the two implementations use the same numbers.
 
