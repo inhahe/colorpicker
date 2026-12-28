@@ -1038,7 +1038,7 @@ export class ColorSliders {
     // so rotated gradients must use the CPU path below)
     if (!rotPicker && this.#sliderGL?.isReady) {
       try {
-        const ok = this.#sliderGL.renderSliderWithRange(
+        const ok = this.#sliderGL.renderSlider(
           ctx, space.id, componentIndex, currentValues,
           min, max, canvas.width, canvas.height
         );

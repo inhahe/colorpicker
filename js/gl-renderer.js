@@ -289,7 +289,6 @@ void main() {
 export class PickerGLRenderer {
   /** @type {WebGLRenderingContext|null} */
   #gl = null;
-  #program = null;
   #uniforms = {};
   #ready = false;
 
@@ -321,7 +320,6 @@ export class PickerGLRenderer {
       this.#gl = null;
       return false;
     }
-    this.#program = prog;
 
     // Full-screen quad (two triangles)
     const buf = gl.createBuffer();
@@ -441,7 +439,6 @@ export class SliderGLRenderer {
   #canvas;
   /** @type {WebGLRenderingContext|null} */
   #gl = null;
-  #program = null;
   #uniforms = {};
   #ready = false;
 
@@ -472,7 +469,6 @@ export class SliderGLRenderer {
       this.#gl = null;
       return false;
     }
-    this.#program = prog;
 
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -510,7 +506,7 @@ export class SliderGLRenderer {
    * @returns {boolean} false if nothing was drawn, as for a space the shader
    *   does not know
    */
-  renderSliderWithRange(targetCtx, spaceId, componentIndex, currentValues, minVal, maxVal, targetWidth, targetHeight) {
+  renderSlider(targetCtx, spaceId, componentIndex, currentValues, minVal, maxVal, targetWidth, targetHeight) {
     const gl = this.#gl;
     if (!gl || !this.#ready) return false;
 
