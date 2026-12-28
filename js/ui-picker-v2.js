@@ -745,14 +745,10 @@ export class AxisSliders {
       values[picker.xAxis] = xVal;
 
       const [r, g, b] = this.#engine.toSRGB(values, picker.spaceId);
-      const gamut = this.#engine.classifyColor(values, picker.spaceId);
-      let cr = r, cg = g, cb = b;
-      if (gamut.imaginary) { cr = Math.round(r*0.3)+40; cg = Math.round(g*0.3); cb = Math.round(b*0.3); }
-      else if (!gamut.displayable) { cr = Math.round(r*0.85); cg = Math.round(g*0.85); cb = Math.round(b*0.85); }
       // Write the same color to every row in this column
       for (let py = 0; py < h; py++) {
         const idx = (py * w + px) * 4;
-        data[idx] = cr; data[idx+1] = cg; data[idx+2] = cb; data[idx+3] = 255;
+        data[idx] = r; data[idx+1] = g; data[idx+2] = b; data[idx+3] = 255;
       }
     }
     this.#xCtx.putImageData(imageData, 0, 0);
@@ -783,15 +779,11 @@ export class AxisSliders {
       values[picker.yAxis] = yVal;
 
       const [r, g, b] = this.#engine.toSRGB(values, picker.spaceId);
-      const gamut = this.#engine.classifyColor(values, picker.spaceId);
-      let cr = r, cg = g, cb = b;
-      if (gamut.imaginary) { cr = Math.round(r*0.3)+40; cg = Math.round(g*0.3); cb = Math.round(b*0.3); }
-      else if (!gamut.displayable) { cr = Math.round(r*0.85); cg = Math.round(g*0.85); cb = Math.round(b*0.85); }
       // Write the same color to every column in this row
       const rowStart = py * w * 4;
       for (let px = 0; px < w; px++) {
         const idx = rowStart + px * 4;
-        data[idx] = cr; data[idx+1] = cg; data[idx+2] = cb; data[idx+3] = 255;
+        data[idx] = r; data[idx+1] = g; data[idx+2] = b; data[idx+3] = 255;
       }
     }
     this.#yCtx.putImageData(imageData, 0, 0);
@@ -1548,24 +1540,9 @@ export class ExcludedSlider {
       values[picker.excluded] = val;
 
       const [r, g, b] = this.#engine.toSRGB(values, picker.spaceId);
-      const gamut = this.#engine.classifyColor(values, picker.spaceId);
-
       for (let py = 0; py < h; py++) {
         const idx = (py * w + px) * 4;
-        if (gamut.imaginary) {
-          data[idx]     = Math.min(255, Math.round(r * 0.4) + 80);
-          data[idx + 1] = Math.round(g * 0.3);
-          data[idx + 2] = Math.round(b * 0.3);
-        } else if (!gamut.displayable) {
-          data[idx]     = Math.round(r * 0.85);
-          data[idx + 1] = Math.round(g * 0.85);
-          data[idx + 2] = Math.round(b * 0.85);
-        } else {
-          data[idx]     = r;
-          data[idx + 1] = g;
-          data[idx + 2] = b;
-        }
-        data[idx + 3] = 255;
+        data[idx] = r; data[idx+1] = g; data[idx+2] = b; data[idx+3] = 255;
       }
     }
 
