@@ -1340,21 +1340,7 @@ class App {
 
       // R → Rotate picker axes (but not Ctrl+Shift+R which is browser reload)
       if ((e.key === 'r' || e.key === 'R') && !ctrl && !e.shiftKey) {
-        const picker = this.state.get('picker');
-        const rotation = [
-          [0, 1, 2],
-          [1, 2, 0],
-          [2, 0, 1],
-        ];
-        const curr = rotation.findIndex(r =>
-          r[0] === picker.excluded && r[1] === picker.xAxis && r[2] === picker.yAxis
-        );
-        const next = rotation[(curr + 1) % 3];
-        this.state.batch({
-          'picker.excluded': next[0],
-          'picker.xAxis': next[1],
-          'picker.yAxis': next[2],
-        });
+        document.getElementById('btn-rotate-picker')?.click();
       }
 
       // C → Complement color (rotate hue 180°)
@@ -1372,11 +1358,7 @@ class App {
 
       // X → Swap X and Y axes
       if (e.key === 'x' || e.key === 'X') {
-        const picker = this.state.get('picker');
-        this.state.batch({
-          'picker.xAxis': picker.yAxis,
-          'picker.yAxis': picker.xAxis,
-        });
+        document.getElementById('btn-swap-axes')?.click();
       }
 
       // E → Eyedropper (alias for I)
