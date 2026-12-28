@@ -39,6 +39,19 @@ function canvasPos(canvas, evt) {
   };
 }
 
+/**
+ * A color's component values in a space. If it was set there, they are the exact
+ * ones, which a conversion would lose (the hue of a gray, for one), unless they
+ * lie outside the space's ranges, as after a pick on a tilted slice.
+ */
+function valuesIn(engine, { xyz, sourceSpace, sourceValues }, spaceId) {
+  const { components } = engine.spaces.get(spaceId);
+  const inRange = (v, i) => v >= components[i].range[0] && v <= components[i].range[1];
+  return sourceSpace === spaceId && sourceValues.every(inRange)
+    ? [...sourceValues]
+    : engine.convert(xyz, 'xyz', spaceId);
+}
+
 /** Create a DOM element with optional className and text. */
 function el(tag, className, text) {
   const e = document.createElement(tag);
@@ -1758,7 +1771,7 @@ export class PickerControls {
         xAxis: 1,
         yAxis: 2,
         excluded: 0,
-        excludedValue: space.components[0].defaultValue,
+        excludedValue: this.#currentValue(spaceId, 0),
         reversed: { x: false, y: false },
         rotAngle1: 0,
         rotAngle2: 0,
@@ -1811,17 +1824,12 @@ export class PickerControls {
       const newY = picker.excluded;
       const newExcluded = picker.xAxis;
 
-      const space = this.#engine.spaces.get(picker.spaceId);
-      const newExcludedVal = space
-        ? space.components[newExcluded].defaultValue
-        : 0;
-
       this.#state.set('picker', {
         ...picker,
         xAxis: newX,
         yAxis: newY,
         excluded: newExcluded,
-        excludedValue: newExcludedVal,
+        excludedValue: this.#currentValue(picker.spaceId, newExcluded),
         rotAngle1: 0,
         rotAngle2: 0,
       });
@@ -1917,9 +1925,14 @@ export class PickerControls {
     this.#updateRotationIndicator();
   }
 
+  /** The current color's value for a component: that of the slice it is in. */
+  #currentValue(spaceId, component) {
+    return valuesIn(this.#engine, this.#state.get('currentColor'), spaceId)[component];
+  }
+
   #updateAxes(changedAxis, newIndex) {
     const picker = this.#state.get('picker');
-    let { xAxis, yAxis, excluded, excludedValue } = picker;
+    const { xAxis, yAxis, excluded } = picker;
     const space = this.#engine.spaces.get(picker.spaceId);
     if (!space) return;
 
@@ -1944,9 +1957,8 @@ export class PickerControls {
       excluded: indices[2],
     };
 
-    // If the excluded axis changed, reset its value to the component's default
     if (newPicker.excluded !== excluded) {
-      newPicker.excludedValue = space.components[newPicker.excluded].defaultValue;
+      newPicker.excludedValue = this.#currentValue(picker.spaceId, newPicker.excluded);
     }
 
     this.#state.set('picker', newPicker);
