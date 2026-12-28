@@ -4,7 +4,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ColorEngine } from '../js/color-engine.js';
+import { ColorEngine, M_XYZ_TO_SRGB } from '../js/color-engine.js';
 import { zeroLine, zeroPoints } from '../js/gamut-line.js';
 
 const engine = new ColorEngine();
@@ -47,7 +47,7 @@ test('a function that never changes sign has no line', () => {
   assert.deepEqual(zeroPoints(() => 0), []);
 });
 
-test('the margin says what classifyColor says, and what clamping changes', () => {
+test('the margin is negative just where a channel of sRGB is out of bounds', () => {
   for (const id of ['oklab', 'oklch', 'lab', 'lch', 'xyz', 'lms', 'opponent', 'adobergb']) {
     const { components } = engine.spaces.get(id);
     const at = (i, t) => components[i].range[0] + t * (components[i].range[1] - components[i].range[0]);
@@ -55,7 +55,10 @@ test('the margin says what classifyColor says, and what clamping changes', () =>
     for (let a = 0; a <= 1; a += 0.1) for (let b = 0; b <= 1; b += 0.1) for (let c = 0; c <= 1; c += 0.1) {
       const values = [at(0, a), at(1, b), at(2, c)];
       const margin = engine.srgbMargin(values, id);
-      assert.equal(margin >= 0, engine.classifyColor(values, id).displayable, `${id} ${values}`);
+      const rgb = ColorEngine.matMul3x3(M_XYZ_TO_SRGB, engine.convert(values, id, 'xyz'));
+      const fits = rgb.every(v => v >= -1e-4 && v <= 1 + 1e-4);
+      assert.equal(margin >= 0, fits, `${id} ${values}`);
+      assert.equal(engine.classifyColor(values, id).displayable, fits, `${id} ${values}`);
       if (margin >= 0) inside++; else outside++;
       // Well outside, the color shown is another one
       if (margin < -0.01) {

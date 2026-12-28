@@ -9,6 +9,7 @@ import { ColorEngine } from './color-engine.js';
 import { AppState } from './state.js';
 import { PickerGLRenderer, SliderGLRenderer } from './gl-renderer.js';
 import { zeroLine, zeroPoints, drawLine } from './gamut-line.js';
+import { isTilted, placeOnPlane, planeOf, valuesIn } from './plane.js';
 
 // ---------------------------------------------------------------------------
 //  Helpers
@@ -24,11 +25,6 @@ function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-/** Map a value from [inLo, inHi] to [outLo, outHi]. */
-function mapRange(v, inLo, inHi, outLo, outHi) {
-  return outLo + ((v - inLo) / (inHi - inLo)) * (outHi - outLo);
-}
-
 /** Get mouse/touch position relative to a canvas element. */
 function canvasPos(canvas, evt) {
   const rect = canvas.getBoundingClientRect();
@@ -38,80 +34,6 @@ function canvasPos(canvas, evt) {
     x: clamp(clientX - rect.left, 0, rect.width),
     y: clamp(clientY - rect.top, 0, rect.height),
   };
-}
-
-/**
- * A color's component values in a space. If it was set there, they are the exact
- * ones, which a conversion would lose (the hue of a gray, for one), unless they
- * lie outside the space's ranges, as after a pick on a tilted slice.
- */
-function valuesIn(engine, { xyz, sourceSpace, sourceValues }, spaceId) {
-  const { components } = engine.spaces.get(spaceId);
-  const inRange = (v, i) => v >= components[i].range[0] && v <= components[i].range[1];
-  return sourceSpace === spaceId && sourceValues.every(inRange)
-    ? [...sourceValues]
-    : engine.convert(xyz, 'xyz', spaceId);
-}
-
-/** Is the 2D picker's slice tilted? */
-function isRotated({ rotAngle1, rotAngle2 }) {
-  return Math.abs(rotAngle1 || 0) > 0.5 || Math.abs(rotAngle2 || 0) > 0.5;
-}
-
-/**
- * What the points of the 2D picker's plane stand for.
- * @returns {(x: number, y: number) => number[]} From a place on the plane, 0 to 1
- *   from its left and from its top, to component values
- */
-function planeOf(picker, engine, color) {
-  const { spaceId, xAxis, yAxis, excluded, reversed } = picker;
-  const { components } = engine.spaces.get(spaceId);
-  const place = (x, y) => [reversed.x ? 1 - x : x, reversed.y ? y : 1 - y]; // top = max
-
-  if (!isRotated(picker)) {
-    const [x0, x1] = components[xAxis].range;
-    const [y0, y1] = components[yAxis].range;
-    return (x, y) => {
-      const [tX, tY] = place(x, y);
-      const values = [0, 0, 0];
-      values[xAxis] = lerp(x0, x1, tX);
-      values[yAxis] = lerp(y0, y1, tY);
-      values[excluded] = picker.excludedValue;
-      return values;
-    };
-  }
-
-  // A tilted plane is centered on the current color. Its two directions, in terms
-  // of (xAxis, yAxis, excluded), are scaled by the components' half-ranges, so
-  // that -1 to 1 spans the full range. Rotation 1 tilts X toward the excluded
-  // component, rotation 2 tilts Y toward it.
-  const half = i => (components[i].range[1] - components[i].range[0]) / 2;
-  const a1 = (picker.rotAngle1 || 0) * Math.PI / 180;
-  const a2 = (picker.rotAngle2 || 0) * Math.PI / 180;
-  const axisX = [Math.cos(a1) * half(xAxis), 0, Math.sin(a1) * half(excluded)];
-  const axisY = [0, Math.cos(a2) * half(yAxis), Math.sin(a2) * half(excluded)];
-  const center = engine.convert(color.xyz, 'xyz', spaceId);
-  return (x, y) => {
-    const [tX, tY] = place(x, y).map(t => t * 2 - 1);
-    const values = [0, 0, 0];
-    [xAxis, yAxis, excluded].forEach((component, i) => {
-      values[component] = center[component] + tX * axisX[i] + tY * axisY[i];
-    });
-    return values;
-  };
-}
-
-/** Where on that plane a color is: [x, y], 0 to 1 from the left and the top. */
-function placeOnPlane(picker, engine, color) {
-  if (isRotated(picker)) return [0.5, 0.5];
-  const { components } = engine.spaces.get(picker.spaceId);
-  const values = valuesIn(engine, color, picker.spaceId);
-  const along = i => mapRange(values[i], ...components[i].range, 0, 1);
-  const [x, y] = [along(picker.xAxis), along(picker.yAxis)];
-  return [
-    clamp(picker.reversed.x ? 1 - x : x, 0, 1),
-    clamp(picker.reversed.y ? y : 1 - y, 0, 1),
-  ];
 }
 
 /** Create a DOM element with optional className and text. */
@@ -147,6 +69,7 @@ export class Picker2D {
   #cacheKey = '';
   #rafId = 0;
   #dragging = false;
+  #lastPicker = null;
 
   // Overlay for what the shader cannot draw: a rotated slice, or an ICC profile
   #rotOverlay = null;
@@ -201,7 +124,7 @@ export class Picker2D {
 
     // Subscribe to state changes
     this.#unsubs.push(
-      state.subscribe('picker', () => this.#scheduleRender()),
+      state.subscribe('picker', () => this.#onPickerChange()),
       state.subscribe('currentColor', () => this.#onColorChange()),
       state.subscribe('gamutLine', () => this.#scheduleRender()),
     );
@@ -288,7 +211,7 @@ export class Picker2D {
 
     this.#renderGamutLine(picker);
 
-    if (isRotated(picker)) {
+    if (isTilted(picker)) {
       // Show overlay, render rotated gradient on it
       if (this.#rotOverlay) {
         this.#showOverlay();
@@ -321,9 +244,11 @@ export class Picker2D {
 
   #renderGamutLine(picker) {
     const line = this.#lineCanvas;
+    const on = this.#state.get('gamutLine');
+    line.style.display = on ? '' : 'none';
+    if (!on) return;
     line.width = this.#canvas.width; // also clears it
     line.height = this.#canvas.height;
-    if (!this.#state.get('gamutLine')) return;
 
     const plane = planeOf(picker, this.#engine, this.#state.get('currentColor'));
     const pieces = zeroLine((x, y) => this.#engine.srgbMargin(plane(x, y), picker.spaceId));
@@ -350,7 +275,7 @@ export class Picker2D {
     for (let py = 0; py < h; py++) {
       for (let px = 0; px < w; px++) {
         // toSRGB already does gamma-then-clamp (smooth gamut boundary)
-        const [r, g, b] = this.#engine.toSRGB(plane(px / (w - 1), py / (h - 1)), picker.spaceId);
+        const [r, g, b] = this.#engine.toSRGB(plane((px + 0.5) / w, (py + 0.5) / h), picker.spaceId);
         const idx = (py * w + px) * 4;
         data[idx] = r; data[idx+1] = g; data[idx+2] = b; data[idx+3] = 255;
       }
@@ -372,8 +297,7 @@ export class Picker2D {
 
   #onPointerDown(evt) {
     this.#dragging = true;
-    const pick = (e) => this.#pickFromPointer(e);
-    pick(evt);
+    this.#pickFromPointer(evt);
 
     const canvas = this.#canvas;
     const rect = canvas.getBoundingClientRect();
@@ -390,7 +314,7 @@ export class Picker2D {
 
       if (inside && !outsideDrag) {
         // Inside the canvas: keep picking colors
-        pick(e);
+        this.#pickFromPointer(e);
       } else {
         // Outside the canvas: switch to drag mode with a floating color chip
         if (!outsideDrag) {
@@ -475,10 +399,22 @@ export class Picker2D {
     });
   }
 
+  #onPickerChange() {
+    const picker = this.#state.get('picker');
+    const last = this.#lastPicker;
+    this.#lastPicker = picker;
+    // The fixed value stands still while the slice is tilted, so once it is level
+    // again it has to follow the color, unless what leveled it also chose a slice.
+    if (last && isTilted(last) && !isTilted(picker) && last.excludedValue === picker.excludedValue) {
+      this.#onColorChange();
+    }
+    this.#scheduleRender();
+  }
+
   #onColorChange() {
-    // When rotated, the plane is always centered on the current color,
-    // so just re-render. No excluded-value sync needed.
-    if (isRotated(this.#state.get('picker'))) {
+    const picker = this.#state.get('picker');
+    // A tilted plane is centered on the current color, wherever that is
+    if (isTilted(picker)) {
       this.#scheduleRender();
       return;
     }
@@ -489,14 +425,10 @@ export class Picker2D {
     // When the change came from the 2D picker itself or from ColorSliders
     // (which handles picker reconfiguration), the excluded value already
     // matches, so the tolerance check avoids a feedback loop.
-    const picker = this.#state.get('picker');
     const space = this.#engine.spaces.get(picker.spaceId);
     if (space) {
       const color = this.#state.get('currentColor');
-      const values = color.sourceSpace === picker.spaceId
-        ? color.sourceValues
-        : this.#engine.convert(color.xyz, 'xyz', picker.spaceId);
-      const newExcluded = values[picker.excluded];
+      const newExcluded = valuesIn(this.#engine, color, picker.spaceId)[picker.excluded];
       // Relative to the axis: component ranges run from 0.4 wide to 360 wide.
       const { id, range: [lo, hi] } = space.components[picker.excluded];
       const moved = Math.abs(newExcluded - picker.excludedValue) > (hi - lo) * 1e-4;
@@ -649,7 +581,7 @@ export class AxisSliders {
     const { width, height } = ctx.canvas;
     const length = vertical ? height : width;
     for (let i = 0; i < length; i++) {
-      const [r, g, b] = this.#engine.toSRGB(valuesAt(i / (length - 1)), spaceId);
+      const [r, g, b] = this.#engine.toSRGB(valuesAt((i + 0.5) / length), spaceId);
       ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
       if (vertical) ctx.fillRect(0, i, width, 1);
       else ctx.fillRect(i, 0, 1, height);
@@ -930,8 +862,8 @@ export class ColorSliders {
     // excluded (depth) dimension, the other two become X and Y axes.
     // BUT: skip reconfiguration when rotation is active (preserves the rotated plane)
     const picker = this.#state.get('picker');
-    const isRotated = Math.abs(picker.rotAngle1 || 0) > 0.5 || Math.abs(picker.rotAngle2 || 0) > 0.5;
-    const needsReconfig = !isRotated && (picker.spaceId !== spaceId || picker.excluded !== componentIndex);
+    const isFixed = picker.spaceId === spaceId && picker.excluded === componentIndex;
+    const needsReconfig = !isTilted(picker) && !isFixed;
     const otherAxes = [0, 1, 2].filter(i => i !== componentIndex);
 
     this.#suppressUpdate = true;
@@ -939,7 +871,7 @@ export class ColorSliders {
       'currentColor.xyz': xyz,
       'currentColor.sourceSpace': spaceId,
       'currentColor.sourceValues': values,
-      'picker.excludedValue': value,
+      ...(isFixed || needsReconfig ? { 'picker.excludedValue': value } : {}),
       ...(needsReconfig ? {
         'picker.spaceId': spaceId,
         'picker.excluded': componentIndex,
@@ -1026,8 +958,7 @@ export class ColorSliders {
 
         // Check if this space has rotation active
         const picker = this.#state.get('picker');
-        const isRotatedSpace = spaceId === picker.spaceId &&
-          (Math.abs(picker.rotAngle1 || 0) > 0.5 || Math.abs(picker.rotAngle2 || 0) > 0.5);
+        const isRotatedSpace = spaceId === picker.spaceId && isTilted(picker);
 
         if (spaceId === picker.spaceId) {
           console.log(`[Sliders] space=${spaceId} rot1=${picker.rotAngle1} rot2=${picker.rotAngle2} isRotated=${isRotatedSpace}`);
@@ -1622,16 +1553,18 @@ export class PickerControls {
 
     // The line where colors leave sRGB
     const { gamutLineBtn } = elements;
-    const showGamutLine = () => {
-      const on = this.#state.get('gamutLine');
-      gamutLineBtn.classList.toggle('on', on);
-      gamutLineBtn.setAttribute('aria-pressed', on);
-    };
-    gamutLineBtn.addEventListener('click', () => {
-      this.#state.set('gamutLine', !this.#state.get('gamutLine'));
-    });
-    this.#unsubs.push(state.subscribe('gamutLine', showGamutLine));
-    showGamutLine();
+    if (gamutLineBtn) {
+      const showGamutLine = () => {
+        const on = this.#state.get('gamutLine');
+        gamutLineBtn.classList.toggle('on', on);
+        gamutLineBtn.setAttribute('aria-pressed', on);
+      };
+      gamutLineBtn.addEventListener('click', () => {
+        this.#state.set('gamutLine', !this.#state.get('gamutLine'));
+      });
+      this.#unsubs.push(state.subscribe('gamutLine', showGamutLine));
+      showGamutLine();
+    }
 
     // Space change — reset rotation angles
     spaceSelect.addEventListener('change', () => {
@@ -1737,8 +1670,7 @@ export class PickerControls {
     const btn = this.#elements.rotReset;
     if (!btn) return;
     const picker = this.#state.get('picker');
-    const rotated = Math.abs(picker.rotAngle1 || 0) > 0.5 ||
-                    Math.abs(picker.rotAngle2 || 0) > 0.5;
+    const rotated = isTilted(picker);
     btn.style.background = rotated ? '#a33355' : '';
     btn.style.borderColor = rotated ? '#d94a7a' : '';
     btn.style.color = rotated ? '#fff' : '';

@@ -517,8 +517,8 @@ export class ColorEngine {
         { id: 'b', name: 'Blue',  range: [0, 255], step: 1, defaultValue: 128 },
       ],
       toXYZ: ([r, g, b]) => {
-        // Clamped, as in the shader: a negative number has no such power
-        const lin = [r, g, b].map(v => Math.pow(clamp01(v / 255), ADOBERGB_GAMMA));
+        // A negative number has no such power: mirror the curve, as CSS Color 4 does
+        const lin = [r, g, b].map(v => Math.sign(v) * Math.pow(Math.abs(v) / 255, ADOBERGB_GAMMA));
         return matMul3x3(M_ADOBERGB_TO_XYZ, lin);
       },
       fromXYZ: (xyz) => {
@@ -1027,9 +1027,7 @@ export class ColorEngine {
    * @returns {number}
    */
   srgbMargin(values, spaceId) {
-    const rgb = matMul3x3(M_XYZ_TO_SRGB, this.spaces.get(spaceId).toXYZ(values));
-    const TOLERANCE = 1e-4; // for rounding, on the surface of sRGB itself
-    return Math.min(...rgb.map(c => Math.min(c, 1 - c))) + TOLERANCE;
+    return srgbMarginOf(this.spaces.get(spaceId).toXYZ(values));
   }
 
   /**
@@ -1050,7 +1048,7 @@ export class ColorEngine {
     // Viewable: not imaginary (within the spectral locus)
     const viewable = !imaginary;
 
-    const displayable = this.srgbMargin(values, spaceId) >= 0;
+    const displayable = srgbMarginOf(xyz) >= 0;
 
     return { displayable, viewable, imaginary };
   }
@@ -1384,6 +1382,12 @@ function srgbToHsl(r, g, b) {
 // ---------------------------------------------------------------------------
 //  Tiny utilities
 // ---------------------------------------------------------------------------
+
+/** ColorEngine.srgbMargin() of a color given as XYZ. */
+function srgbMarginOf(xyz) {
+  const TOLERANCE = 1e-4; // for rounding, on the surface of sRGB itself
+  return Math.min(...matMul3x3(M_XYZ_TO_SRGB, xyz).map(c => Math.min(c, 1 - c))) + TOLERANCE;
+}
 
 function clamp01(v) {
   return v < 0 ? 0 : v > 1 ? 1 : v;
