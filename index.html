@@ -273,6 +273,21 @@
     </div>
   </section>
 
-  <script type="module" src="js/app.js"></script>
+  <!-- One version for all scripts, so that a browser never combines old and new ones.
+       To be raised, with that of style.css, whenever one of them changes. -->
+  <script>
+  {
+    const version = '20261228';
+    const modules = ['app', 'collections', 'color-engine', 'gamut-line', 'gl-renderer', 'plane',
+      'state', 'ui-3d-v2', 'ui-harmony', 'ui-hex-picker', 'ui-icc', 'ui-info', 'ui-output',
+      'ui-palette', 'ui-picker-v2', 'ui-rbf-gradient'];
+    const map = document.createElement('script');
+    map.type = 'importmap';
+    map.textContent = JSON.stringify({ imports: Object.fromEntries(
+      modules.map(name => [`./js/${name}.js`, `./js/${name}.js?v=${version}`])) });
+    document.currentScript.after(map);
+  }
+  </script>
+  <script type="module">import './js/app.js';</script>
 </body>
 </html>
