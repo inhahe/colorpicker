@@ -65,7 +65,7 @@ A flat-top hexagonal grid of color swatches in its own panel:
 
 ## Color / Hex / CSS Panel
 
-- **Swatch** — split diagonally: top-left = displayed sRGB, bottom-right = intended color. Draggable as a color source.
+- **Swatch** — the current color, or the nearest one that sRGB has. Its tooltip says which. Draggable as a color source.
 - **Hex input** — type or paste hex values (#RGB or #RRGGBB)
 - **Copy/Paste buttons** — clipboard integration (Ctrl+V also accepts images for palette extraction)
 - **Quick color buttons** — black, white, R, G, B, Y, M, C (clickable and draggable)

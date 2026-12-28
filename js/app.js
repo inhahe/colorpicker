@@ -866,8 +866,7 @@ class App {
 
     // --- Current color swatch ---
     this.swatch = new ColorSwatch(
-      $('swatch-actual'),
-      $('swatch-intended'),
+      $('current-swatch'),
       this.state,
       this.engine
     );

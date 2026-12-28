@@ -1084,15 +1084,13 @@ export class ColorSliders {
 // ---------------------------------------------------------------------------
 
 export class ColorSwatch {
-  #actualEl;
-  #intendedEl;
+  #el;
   #state;
   #engine;
   #unsubs = [];
 
-  constructor(actualEl, intendedEl, state, engine) {
-    this.#actualEl = actualEl;
-    this.#intendedEl = intendedEl;
+  constructor(el, state, engine) {
+    this.#el = el;
     this.#state = state;
     this.#engine = engine;
 
@@ -1104,27 +1102,12 @@ export class ColorSwatch {
   }
 
   render() {
-    const color = this.#state.get('currentColor');
-    const srgb = this.#engine.toSRGB(color.xyz, 'xyz');
-    const hex = this.#engine.toHex(color.xyz, 'xyz');
-
-    // The sRGB-clamped version (what the monitor actually displays)
-    this.#actualEl.style.backgroundColor = hex;
-
-    // Check if the color is exactly displayable
-    const gamut = this.#engine.classifyColor(color.xyz, 'xyz');
-
-    if (gamut.displayable) {
-      // Both halves show the same color
-      this.#intendedEl.style.backgroundColor = hex;
-      this.#intendedEl.title = 'Color is exactly displayable';
-      this.#intendedEl.classList.remove('out-of-gamut');
-    } else {
-      // Intended half shows the clamped approximation with a visual hint
-      this.#intendedEl.style.backgroundColor = hex;
-      this.#intendedEl.title = 'Color is outside sRGB gamut — shown as nearest displayable';
-      this.#intendedEl.classList.add('out-of-gamut');
-    }
+    const { xyz } = this.#state.get('currentColor');
+    this.#el.style.backgroundColor = this.#engine.toHex(xyz, 'xyz');
+    this.#el.title = 'Current color — drag to move' +
+      (this.#engine.classifyColor(xyz, 'xyz').displayable
+        ? ''
+        : '. It is outside sRGB: this is the nearest color that sRGB has');
   }
 }
 
