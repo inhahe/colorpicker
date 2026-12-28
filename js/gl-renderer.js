@@ -247,7 +247,6 @@ uniform float u_xMin, u_xMax;
 uniform float u_yMin, u_yMax;
 uniform bool u_reverseX;
 uniform bool u_reverseY;
-uniform bool u_showGamut;
 
 void main() {
   float tX = u_reverseX ? 1.0 - v_uv.x : v_uv.x;
@@ -340,7 +339,7 @@ export class PickerGLRenderer {
     const names = [
       'u_space', 'u_xAxis', 'u_yAxis', 'u_excluded', 'u_excludedVal',
       'u_xMin', 'u_xMax', 'u_yMin', 'u_yMax',
-      'u_reverseX', 'u_reverseY', 'u_showGamut',
+      'u_reverseX', 'u_reverseY',
     ];
     for (const n of names) {
       this.#uniforms[n] = gl.getUniformLocation(prog, n);
@@ -385,7 +384,6 @@ export class PickerGLRenderer {
     gl.uniform1f(this.#uniforms.u_yMax, yComp.range[1]);
     gl.uniform1i(this.#uniforms.u_reverseX, picker.reversed.x ? 1 : 0);
     gl.uniform1i(this.#uniforms.u_reverseY, picker.reversed.y ? 1 : 0);
-    gl.uniform1i(this.#uniforms.u_showGamut, 1);
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     return true;
@@ -418,7 +416,6 @@ uniform int u_space;
 uniform int u_componentIndex;  // which component varies along X
 uniform vec3 u_fixedValues;    // values of all 3 components (varied one is ignored)
 uniform float u_min, u_max;    // range of the varied component
-uniform bool u_showGamut;
 
 void main() {
   float t = v_uv.x;
@@ -488,7 +485,7 @@ export class SliderGLRenderer {
 
     const names = [
       'u_space', 'u_componentIndex', 'u_fixedValues',
-      'u_min', 'u_max', 'u_showGamut',
+      'u_min', 'u_max',
     ];
     for (const n of names) {
       this.#uniforms[n] = gl.getUniformLocation(prog, n);
@@ -506,38 +503,12 @@ export class SliderGLRenderer {
    * @param {string} spaceId
    * @param {number} componentIndex — which component to vary
    * @param {number[]} currentValues — all 3 component values
+   * @param {number} minVal — the varied component at the left end
+   * @param {number} maxVal — and at the right end
    * @param {number} targetWidth — CSS width of the slider canvas
    * @param {number} targetHeight — CSS height of the slider canvas
-   */
-  renderSlider(targetCtx, spaceId, componentIndex, currentValues, targetWidth, targetHeight) {
-    const gl = this.#gl;
-    if (!gl || !this.#ready) return false;
-
-    const sid = SPACE_ID_MAP[spaceId];
-    if (sid === undefined) return false;
-
-    // Render to the offscreen 256×1 canvas
-    gl.viewport(0, 0, 256, 1);
-
-    gl.uniform1i(this.#uniforms.u_space, sid);
-    gl.uniform1i(this.#uniforms.u_componentIndex, componentIndex);
-    gl.uniform3f(this.#uniforms.u_fixedValues,
-      currentValues[0], currentValues[1], currentValues[2]);
-    gl.uniform1f(this.#uniforms.u_min, 0);  // placeholder — overridden per-space
-    gl.uniform1f(this.#uniforms.u_max, 0);
-    gl.uniform1i(this.#uniforms.u_showGamut, 1);
-
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
-
-    // Blit the 256×1 offscreen canvas onto the target slider canvas
-    // The browser handles scaling automatically via drawImage
-    targetCtx.imageSmoothingEnabled = true;
-    targetCtx.drawImage(this.#canvas, 0, 0, targetWidth, targetHeight);
-    return true;
-  }
-
-  /**
-   * Render a slider gradient with explicit range.
+   * @returns {boolean} false if nothing was drawn, as for a space the shader
+   *   does not know
    */
   renderSliderWithRange(targetCtx, spaceId, componentIndex, currentValues, minVal, maxVal, targetWidth, targetHeight) {
     const gl = this.#gl;
@@ -553,7 +524,6 @@ export class SliderGLRenderer {
       currentValues[0], currentValues[1], currentValues[2]);
     gl.uniform1f(this.#uniforms.u_min, minVal);
     gl.uniform1f(this.#uniforms.u_max, maxVal);
-    gl.uniform1i(this.#uniforms.u_showGamut, 1);
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
 

@@ -1050,59 +1050,6 @@ export class ColorEngine {
   }
 
   // -----------------------------------------------------------------------
-  //  Slider gamut shading
-  // -----------------------------------------------------------------------
-
-  /**
-   * For a given color space and component, sweep that component across its
-   * range while holding the others fixed.  Returns gamut info at each step.
-   *
-   * @param {string}   spaceId
-   * @param {number}   componentIndex  Which component to vary (0-based)
-   * @param {number[]} otherComponentValues  Full values array — the varied
-   *                                         component's entry is ignored
-   * @param {number}   [steps=256]
-   * @returns {Array<{value: number, displayable: boolean, viewable: boolean,
-   *                  imaginary: boolean, srgb: [number,number,number]}>}
-   */
-  getSliderGamut(spaceId, componentIndex, otherComponentValues, steps = 256) {
-    const space = this.spaces.get(spaceId);
-    if (!space) throw new Error(`Unknown color space: ${spaceId}`);
-    const comp = space.components[componentIndex];
-    const [min, max] = comp.range;
-    const results = new Array(steps);
-
-    for (let i = 0; i < steps; i++) {
-      const t = i / (steps - 1);
-      const value = min + t * (max - min);
-      const vals = [...otherComponentValues];
-      vals[componentIndex] = value;
-
-      const xyz = space.toXYZ(vals);
-      const lms = matMul3x3(M_XYZ_TO_LMS, xyz);
-      const imaginary = lms[0] < -1e-6 || lms[1] < -1e-6 || lms[2] < -1e-6;
-      const viewable = !imaginary;
-
-      const [rl, gl, bl] = matMul3x3(M_XYZ_TO_SRGB, xyz);
-      const EPS = -1e-4;
-      const displayable =
-        rl >= EPS && rl <= 1 + 1e-4 &&
-        gl >= EPS && gl <= 1 + 1e-4 &&
-        bl >= EPS && bl <= 1 + 1e-4;
-
-      // Clamped sRGB for display
-      const srgb = [
-        clampInt(Math.round(clamp01(linearToSrgb(rl)) * 255), 0, 255),
-        clampInt(Math.round(clamp01(linearToSrgb(gl)) * 255), 0, 255),
-        clampInt(Math.round(clamp01(linearToSrgb(bl)) * 255), 0, 255),
-      ];
-
-      results[i] = { value, displayable, viewable, imaginary, srgb };
-    }
-    return results;
-  }
-
-  // -----------------------------------------------------------------------
   //  Delta E (CIEDE2000)
   // -----------------------------------------------------------------------
 
