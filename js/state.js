@@ -266,7 +266,7 @@ export class AppState {
 
     for (const { path, oldVal } of entry.changes) {
       const currentVal = clone(getByPath(this.#state, path));
-      redoEntries.push({ path, oldVal: currentVal, newVal: oldVal });
+      redoEntries.push({ path, oldVal, newVal: currentVal });
       setByPath(this.#state, path, clone(oldVal));
       this.#enqueueNotification(path, oldVal, currentVal);
     }

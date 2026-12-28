@@ -85,6 +85,21 @@ test('replacing the whole state tells every subscriber its new value', async () 
   assert.deepEqual(seen['*'], state.snapshot());
 });
 
+test('undo and redo go back and forth through every change', () => {
+  const state = new AppState();
+  const seen = () => [state.get('picker.spaceId'), state.get('picker.rotAngle1'), state.get('savedColors').length];
+  const steps = [seen()];
+  state.set('picker.spaceId', 'lab'); steps.push(seen());
+  state.batch({ 'picker.rotAngle1': 30, 'picker.spaceId': 'oklch' }); steps.push(seen());
+  state.addSavedColor(COLOR); steps.push(seen());
+  for (let round = 0; round < 2; round++) {
+    for (const step of steps.slice(0, -1).reverse()) { state.undo(); assert.deepEqual(seen(), step); }
+    assert.equal(state.canUndo(), false);
+    for (const step of steps.slice(1)) { state.redo(); assert.deepEqual(seen(), step); }
+    assert.equal(state.canRedo(), false);
+  }
+});
+
 test('importing a file that is not a session changes nothing', () => {
   const stored = fakeStorage();
   const state = new AppState();
