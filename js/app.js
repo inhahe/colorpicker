@@ -906,6 +906,7 @@ class App {
         rotLine: $('btn-rot-line'),
         rot2Color: $('btn-rot-2color'),
         rotReset: $('btn-rot-reset'),
+        gamutLineBtn: $('btn-gamut-line'),
       },
       this.state,
       this.engine

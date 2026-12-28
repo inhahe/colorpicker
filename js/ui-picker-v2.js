@@ -8,6 +8,7 @@
 import { ColorEngine } from './color-engine.js';
 import { AppState } from './state.js';
 import { PickerGLRenderer, SliderGLRenderer } from './gl-renderer.js';
+import { zeroLine, zeroPoints, drawLine } from './gamut-line.js';
 
 // ---------------------------------------------------------------------------
 //  Helpers
@@ -151,6 +152,9 @@ export class Picker2D {
   #rotOverlay = null;
   #rotCtx = null;
 
+  // Above those two: the line where the plane leaves sRGB
+  #lineCanvas = null;
+
   // Unsubscribe handles
   #unsubs = [];
 
@@ -185,6 +189,9 @@ export class Picker2D {
     // Create rotation overlay canvas (sits on top, shown only when rotated)
     this.#createRotOverlay();
 
+    this.#lineCanvas = el('canvas', 'gamut-line');
+    canvas.parentElement.append(this.#lineCanvas); // last, to be above that overlay
+
     // Mouse interaction
     this.#canvas.addEventListener('mousedown', (e) => this.#onPointerDown(e));
     this.#canvas.addEventListener('touchstart', (e) => {
@@ -196,6 +203,7 @@ export class Picker2D {
     this.#unsubs.push(
       state.subscribe('picker', () => this.#scheduleRender()),
       state.subscribe('currentColor', () => this.#onColorChange()),
+      state.subscribe('gamutLine', () => this.#scheduleRender()),
     );
 
     this.#scheduleRender();
@@ -278,6 +286,8 @@ export class Picker2D {
     const space = this.#engine.spaces.get(picker.spaceId);
     if (!space) return;
 
+    this.#renderGamutLine(picker);
+
     if (isRotated(picker)) {
       // Show overlay, render rotated gradient on it
       if (this.#rotOverlay) {
@@ -307,6 +317,18 @@ export class Picker2D {
     }
 
     this.#positionCrosshair();
+  }
+
+  #renderGamutLine(picker) {
+    const line = this.#lineCanvas;
+    line.width = this.#canvas.width; // also clears it
+    line.height = this.#canvas.height;
+    if (!this.#state.get('gamutLine')) return;
+
+    const plane = planeOf(picker, this.#engine, this.#state.get('currentColor'));
+    const pieces = zeroLine((x, y) => this.#engine.srgbMargin(plane(x, y), picker.spaceId));
+    const size = [line.width, line.height, line.width, line.height];
+    drawLine(line.getContext('2d'), pieces.map(piece => piece.map((v, i) => v * size[i])));
   }
 
   /** Show the overlay on top of the main canvas, at the same resolution. */
@@ -571,6 +593,7 @@ export class AxisSliders {
     this.#unsubs.push(
       state.subscribe('picker', () => this.#scheduleRender()),
       state.subscribe('currentColor', () => this.#scheduleRender()),
+      state.subscribe('gamutLine', () => this.#scheduleRender()),
     );
 
     this.#scheduleRender();
@@ -631,6 +654,12 @@ export class AxisSliders {
       if (vertical) ctx.fillRect(0, i, width, 1);
       else ctx.fillRect(i, 0, 1, height);
     }
+
+    if (!this.#state.get('gamutLine')) return;
+    const marks = zeroPoints(t => this.#engine.srgbMargin(valuesAt(t), spaceId)).map(t => vertical
+      ? [0, t * height, width, t * height]
+      : [t * width, 0, t * width, height]);
+    drawLine(ctx, marks, [3, 3]);
   }
 }
 
@@ -1590,6 +1619,19 @@ export class PickerControls {
         this.#state.batch({ 'picker.rotAngle1': 0, 'picker.rotAngle2': 0 });
       });
     }
+
+    // The line where colors leave sRGB
+    const { gamutLineBtn } = elements;
+    const showGamutLine = () => {
+      const on = this.#state.get('gamutLine');
+      gamutLineBtn.classList.toggle('on', on);
+      gamutLineBtn.setAttribute('aria-pressed', on);
+    };
+    gamutLineBtn.addEventListener('click', () => {
+      this.#state.set('gamutLine', !this.#state.get('gamutLine'));
+    });
+    this.#unsubs.push(state.subscribe('gamutLine', showGamutLine));
+    showGamutLine();
 
     // Space change — reset rotation angles
     spaceSelect.addEventListener('change', () => {

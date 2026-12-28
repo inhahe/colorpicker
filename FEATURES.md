@@ -33,6 +33,7 @@ Six uni-polar sliders decomposing the 3-channel opponent model into intuitive di
 - **Axis controls**: dropdown selectors for X/Y/excluded, swap, reverse, rotate buttons
 - **Crosshair** tracks the current color position
 - **Square aspect ratio** maintained, auto-resizes to fit panel
+- **sRGB Limit** button — draws a line across the picker, and marks on its two sliders, where colors go beyond sRGB, the range of an ordinary screen. Past it, the nearest color sRGB has is shown. Off by default; models made from sRGB, such as HSB, have no line unless the slice is tilted
 - **Coordinate rotation** — two sliders (Rot1, Rot2) tilt the slice plane through 3D color space to see diagonal cross-sections that don't exist on axis-aligned slices
   - **Line tool**: click "Line" and drag on the 2D picker to set rotation from a visual axis
   - **2 Colors tool**: click "2 Colors", then pick two colors — the rotation aligns the slice to both
@@ -245,7 +246,7 @@ Interactive WebGL visualization of any color space:
 ## Technical
 
 - **21,000+ lines** of pure HTML/CSS/JS — zero external dependencies, no build tools
-- 16 ES modules: app, color-engine, state, gl-renderer, ui-picker-v2, ui-3d-v2, ui-palette, ui-harmony, ui-hex-picker, ui-rbf-gradient, ui-icc, ui-info, ui-output, collections
+- 15 ES modules: app, color-engine, state, gl-renderer, ui-picker-v2, ui-3d-v2, ui-palette, ui-harmony, ui-hex-picker, ui-rbf-gradient, ui-icc, ui-info, ui-output, collections, gamut-line
 - ES modules loaded natively by the browser
 - WebGL fragment shaders for GPU-accelerated 2D picker and slider rendering
 - All 12 color space conversions implemented in both JavaScript and GLSL

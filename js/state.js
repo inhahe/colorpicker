@@ -35,6 +35,9 @@ export const DEFAULT_STATE = Object.freeze({
     rotAngle2: 0,
   },
 
+  // Whether the picker shows where its colors leave sRGB
+  gamutLine: false,
+
   savedColors: [],
 
   activeCollection: null,

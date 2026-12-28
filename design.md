@@ -15,6 +15,7 @@ it is, so every tracked file is published.
 | `js/color-engine.js` | All color math: the registry of color spaces, conversion, gamut classification, CIEDE2000, accuracy. No DOM, so Node can import it. |
 | `js/state.js` | `AppState`: the observable state tree, undo/redo, persistence to `localStorage`. |
 | `js/gl-renderer.js` | The space conversions again in GLSL, and the WebGL renderers for the 2D picker and the sliders. |
+| `js/gamut-line.js` | Finds and draws the line where a slice leaves sRGB. |
 | `js/ui-picker-v2.js` | 2D picker, axis and fixed-axis sliders, per-model sliders, picker controls, swatch, hex field, eyedropper, two- and three-color gradients, 6D opponent sliders. |
 | `js/ui-3d-v2.js` | 3D view of a space: point cloud, wireframe, sRGB gamut outline, slice plane. |
 | `js/ui-hex-picker.js` | Hexagonal grid over the same slice as the 2D picker. |
@@ -125,6 +126,10 @@ the plane is the row or column of it that runs through the crosshair. `planeOf()
 in `ui-picker-v2.js` is the one place that says which color a point of the plane
 stands for, tilted or not. Clicks, the sliders and drawing on the CPU all go
 through it; the shader does the same for a slice that is not tilted.
+
+Where the plane leaves sRGB is a line on a canvas of its own above it, if
+`gamutLine` is on. It is where `engine.srgbMargin()` is zero, searched for on a
+grid over `planeOf()`, so it holds for tilted slices and ICC spaces too.
 The shader's matrices are written into its source from the ones `color-engine.js`
 exports, so the two implementations use the same numbers.
 

@@ -1020,6 +1020,19 @@ export class ColorEngine {
   // -----------------------------------------------------------------------
 
   /**
+   * How far inside sRGB a color is: the distance, in linear light, of its nearest
+   * channel to 0 or 1. Negative if a screen can only show the nearest color to it.
+   * @param {number[]} values
+   * @param {string}   spaceId
+   * @returns {number}
+   */
+  srgbMargin(values, spaceId) {
+    const rgb = matMul3x3(M_XYZ_TO_SRGB, this.spaces.get(spaceId).toXYZ(values));
+    const TOLERANCE = 1e-4; // for rounding, on the surface of sRGB itself
+    return Math.min(...rgb.map(c => Math.min(c, 1 - c))) + TOLERANCE;
+  }
+
+  /**
    * Classify a color's gamut status.
    * @param {number[]} values
    * @param {string}   spaceId
@@ -1037,13 +1050,7 @@ export class ColorEngine {
     // Viewable: not imaginary (within the spectral locus)
     const viewable = !imaginary;
 
-    // Displayable: within sRGB gamut (all linear sRGB channels in [0,1])
-    const [rl, gl, bl] = matMul3x3(M_XYZ_TO_SRGB, xyz);
-    const EPS = -1e-4; // tiny tolerance for floating point
-    const displayable =
-      rl >= EPS && rl <= 1 + 1e-4 &&
-      gl >= EPS && gl <= 1 + 1e-4 &&
-      bl >= EPS && bl <= 1 + 1e-4;
+    const displayable = this.srgbMargin(values, spaceId) >= 0;
 
     return { displayable, viewable, imaginary };
   }
