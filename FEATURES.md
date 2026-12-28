@@ -30,10 +30,11 @@ Six uni-polar sliders decomposing the 3-channel opponent model into intuitive di
 
 - **GPU-accelerated** via WebGL fragment shaders (CPU fallback if WebGL unavailable)
 - **Auto-reconfigures** when you drag a slider: the dragged component becomes the depth axis, the other two become X and Y
+- **Fixed-axis slider** at the right edge of the picker: drag it to move the plane, and the current color with it, through the third component, such as lightness in OKLCh
 - **Axis controls**: dropdown selectors for X/Y/excluded, swap, reverse, rotate buttons
 - **Crosshair** tracks the current color position
 - **Square aspect ratio** maintained, auto-resizes to fit panel
-- **sRGB Limit** button — draws a line across the picker, and marks on its two sliders, where colors go beyond sRGB, the range of an ordinary screen. Past it, the nearest color sRGB has is shown. Off by default; models made from sRGB, such as HSB, have no line unless the slice is tilted
+- **sRGB Limit** button — draws a line across the picker, and marks on its sliders, where colors go beyond sRGB, the range of an ordinary screen. Past it, the nearest color sRGB has is shown. Off by default; models made from sRGB, such as HSB, have no line unless the slice is tilted
 - **Coordinate rotation** — two sliders (Rot1, Rot2) tilt the slice plane through 3D color space to see diagonal cross-sections that don't exist on axis-aligned slices
   - **Line tool**: click "Line" and drag on the 2D picker to set rotation from a visual axis
   - **2 Colors tool**: click "2 Colors", then pick two colors — the rotation aligns the slice to both

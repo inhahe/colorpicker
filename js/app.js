@@ -8,7 +8,7 @@
 import { ColorEngine } from './color-engine.js';
 import { AppState } from './state.js';
 import { Picker2D, AxisSliders, ColorSliders, ColorSwatch, HexDisplay,
-         ExcludedSlider, PickerControls, Eyedropper, GradientUI,
+         FixedSlider, PickerControls, Eyedropper, GradientUI,
          Opponent6D } from './ui-picker-v2.js';
 import { InfoPanel, AccuracyMeters } from './ui-info.js';
 import { SavedColorsUI, CollectionsUI } from './collections.js';
@@ -880,14 +880,8 @@ class App {
       this.engine
     );
 
-    // --- Excluded dimension slider ---
-    this.excludedSlider = new ExcludedSlider(
-      $('excluded-slider'),
-      $('excluded-label'),
-      $('excluded-value'),
-      this.state,
-      this.engine
-    );
+    // --- Slider of the picker's fixed axis ---
+    this.fixedSlider = new FixedSlider($('picker-fixed-slider'), this.state, this.engine);
 
     // --- Picker axis controls ---
     this.pickerControls = new PickerControls(

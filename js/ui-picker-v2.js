@@ -36,6 +36,31 @@ function canvasPos(canvas, evt) {
   };
 }
 
+/**
+ * Paint a slider along the picker's plane with the colors it runs through, and,
+ * if the user wants to see that, mark where they leave sRGB.
+ * @param {CanvasRenderingContext2D} ctx  Its canvas is all slider
+ * @param {(t: number) => number[]} valuesAt  From a place on the slider, 0 to 1
+ *   from its left or top, to component values
+ */
+function paintSlider(ctx, state, engine, valuesAt, vertical) {
+  const { width, height } = ctx.canvas;
+  const { spaceId } = state.get('picker');
+  const length = vertical ? height : width;
+  for (let i = 0; i < length; i++) {
+    const [r, g, b] = engine.toSRGB(valuesAt((i + 0.5) / length), spaceId);
+    ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+    if (vertical) ctx.fillRect(0, i, width, 1);
+    else ctx.fillRect(i, 0, 1, height);
+  }
+
+  if (!state.get('gamutLine')) return;
+  const marks = zeroPoints(t => engine.srgbMargin(valuesAt(t), spaceId)).map(t => vertical
+    ? [0, t * height, width, t * height]
+    : [t * width, 0, t * width, height]);
+  drawLine(ctx, marks, [3, 3]);
+}
+
 /** Create a DOM element with optional className and text. */
 function el(tag, className, text) {
   const e = document.createElement(tag);
@@ -145,17 +170,11 @@ export class Picker2D {
     // hand-compute the controls-bar height.
     const GAP = 4; // #picker-right-col gap
     const xSlider = document.getElementById('picker-x-slider');
-    const excluded = document.getElementById('excluded-slider-container');
+    const fixedSlider = document.getElementById('picker-fixed-slider');
 
-    // Vertical space reserved inside the column for the sliders below the canvas
-    let reservedH = 0;
-    if (xSlider) reservedH += xSlider.offsetHeight + GAP;
-    if (excluded && excluded.style.display !== 'none') {
-      reservedH += excluded.offsetHeight + GAP;
-    }
-
-    const availW = rightCol.clientWidth;
-    const availH = rightCol.clientHeight - reservedH;
+    // The column also holds the slider below the plane and the one at its right
+    const availW = rightCol.clientWidth - (fixedSlider ? fixedSlider.offsetWidth + GAP : 0);
+    const availH = rightCol.clientHeight - (xSlider ? xSlider.offsetHeight + GAP : 0);
 
     // Square, clipped so it never grows wider than the pane.
     const size = Math.max(50, Math.min(availW, availH));
@@ -167,13 +186,11 @@ export class Picker2D {
     container.style.width = size + 'px';
     container.style.height = size + 'px';
 
-    // Size the Y slider to match canvas height
+    // Size the sliders to match the canvas
     const ySlider = document.getElementById('picker-y-slider');
     if (ySlider) ySlider.style.height = size + 'px';
-
-    // Size the X slider and excluded slider to match canvas width
+    if (fixedSlider) fixedSlider.style.height = size + 'px';
     if (xSlider) xSlider.style.width = size + 'px';
-
 
     // Sync canvas internal resolution
     if (this.#canvas.width !== size || this.#canvas.height !== size) {
@@ -569,29 +586,8 @@ export class AxisSliders {
     const color = this.#state.get('currentColor');
     const plane = planeOf(picker, this.#engine, color);
     const [x, y] = placeOnPlane(picker, this.#engine, color);
-    this.#renderSlider(this.#xCtx, picker.spaceId, t => plane(t, y));
-    this.#renderSlider(this.#yCtx, picker.spaceId, t => plane(x, t), true);
-  }
-
-  /**
-   * @param {(t: number) => number[]} valuesAt  From a place on the slider, 0 to 1
-   *   from its left or top, to component values
-   */
-  #renderSlider(ctx, spaceId, valuesAt, vertical = false) {
-    const { width, height } = ctx.canvas;
-    const length = vertical ? height : width;
-    for (let i = 0; i < length; i++) {
-      const [r, g, b] = this.#engine.toSRGB(valuesAt((i + 0.5) / length), spaceId);
-      ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
-      if (vertical) ctx.fillRect(0, i, width, 1);
-      else ctx.fillRect(i, 0, 1, height);
-    }
-
-    if (!this.#state.get('gamutLine')) return;
-    const marks = zeroPoints(t => this.#engine.srgbMargin(valuesAt(t), spaceId)).map(t => vertical
-      ? [0, t * height, width, t * height]
-      : [t * width, 0, t * width, height]);
-    drawLine(ctx, marks, [3, 3]);
+    paintSlider(this.#xCtx, this.#state, this.#engine, t => plane(t, y), false);
+    paintSlider(this.#yCtx, this.#state, this.#engine, t => plane(x, t), true);
   }
 }
 
@@ -1218,173 +1214,96 @@ export class HexDisplay {
 }
 
 // ---------------------------------------------------------------------------
-//  6. ExcludedSlider — Slider for the excluded/fixed dimension
+//  6. FixedSlider — Moves the plane, and the color with it, along the fixed axis
 // ---------------------------------------------------------------------------
 
-export class ExcludedSlider {
+export class FixedSlider {
   #canvas;
-  #labelEl;
-  #valueInput;
+  #ctx;
   #state;
   #engine;
-  #ctx;
   #rafId = 0;
   #unsubs = [];
 
-  constructor(canvas, labelEl, valueInput, state, engine) {
+  constructor(canvas, state, engine) {
     this.#canvas = canvas;
-    this.#labelEl = labelEl;
-    this.#valueInput = valueInput;
+    this.#ctx = canvas.getContext('2d');
     this.#state = state;
     this.#engine = engine;
-    this.#ctx = canvas.getContext('2d');
 
-    // Sync canvas internal resolution with CSS
-    const ro = new ResizeObserver(() => this.#syncSize());
-    ro.observe(this.#canvas);
-    this.#syncSize();
+    new ResizeObserver(() => this.#scheduleRender()).observe(canvas);
 
-    // Drag interaction on canvas
-    this.#attachDrag();
-
-    // Number input
-    this.#valueInput.addEventListener('change', () => {
-      const picker = this.#state.get('picker');
-      const space = this.#engine.spaces.get(picker.spaceId);
-      if (!space) return;
-      const comp = space.components[picker.excluded];
-      const val = clamp(parseFloat(this.#valueInput.value) || 0, comp.range[0], comp.range[1]);
-      this.#state.set('picker.excludedValue', val);
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      canvas.setPointerCapture(e.pointerId);
+      this.#moveTo(e);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (canvas.hasPointerCapture(e.pointerId)) this.#moveTo(e);
     });
 
-    this.#unsubs.push(
-      state.subscribe('picker', () => this.#scheduleRender()),
-      state.subscribe('currentColor', () => this.#scheduleRender()),
-    );
-
+    for (const path of ['picker', 'currentColor', 'gamutLine']) {
+      this.#unsubs.push(state.subscribe(path, () => this.#scheduleRender()));
+    }
     this.#scheduleRender();
   }
 
-  #syncSize() {
-    const w = this.#canvas.clientWidth || 400;
-    const h = this.#canvas.clientHeight || 24;
-    if (this.#canvas.width !== w || this.#canvas.height !== h) {
-      this.#canvas.width = w;
-      this.#canvas.height = h;
-      this.#scheduleRender();
-    }
-  }
+  #moveTo(evt) {
+    const { spaceId, excluded } = this.#state.get('picker');
+    const space = this.#engine.spaces.get(spaceId);
+    if (!space) return;
 
-  render() {
-    this.#renderInternal();
+    const { y } = canvasPos(this.#canvas, evt);
+    const [min, max] = space.components[excluded].range;
+    const value = lerp(max, min, y / this.#canvas.getBoundingClientRect().height);
+
+    const values = valuesIn(this.#engine, this.#state.get('currentColor'), spaceId);
+    values[excluded] = value;
+    this.#state.batch({
+      currentColor: {
+        xyz: this.#engine.convert(values, spaceId, 'xyz'),
+        sourceSpace: spaceId,
+        sourceValues: values,
+      },
+      'picker.excludedValue': value,
+    });
   }
 
   #scheduleRender() {
     if (this.#rafId) return;
     this.#rafId = requestAnimationFrame(() => {
       this.#rafId = 0;
-      this.#renderInternal();
+      this.#render();
     });
   }
 
-  #renderInternal() {
+  #render() {
     const picker = this.#state.get('picker');
     const space = this.#engine.spaces.get(picker.spaceId);
-    if (!space) return;
+    const { clientWidth: width, clientHeight: height } = this.#canvas;
+    if (!space || !width || !height) return;
+    this.#canvas.width = width;
+    this.#canvas.height = height;
 
-    const comp = space.components[picker.excluded];
+    const { excluded } = picker;
+    const { name, range: [min, max] } = space.components[excluded];
+    this.#canvas.title = `${name}, the fixed axis: drag to move the plane along it`;
 
-    // Update label and input
-    this.#labelEl.textContent = comp.name;
-    this.#valueInput.min = comp.range[0];
-    this.#valueInput.max = comp.range[1];
-    this.#valueInput.step = comp.step;
-
-    const exVal = picker.excludedValue ?? comp.defaultValue ?? 0;
-    const step = comp.step;
-    const decimals = step < 1 ? Math.max(1, -Math.floor(Math.log10(step))) : 0;
-    this.#valueInput.value = exVal.toFixed(decimals);
-
-    // Render gradient
+    // Through the plane at the crosshair, wherever on the axis the plane is
     const color = this.#state.get('currentColor');
-    let currentValues;
-    try {
-      currentValues = this.#engine.convert(color.xyz, 'xyz', picker.spaceId);
-    } catch { return; }
+    const here = planeOf(picker, this.#engine, color)(...placeOnPlane(picker, this.#engine, color));
+    paintSlider(this.#ctx, this.#state, this.#engine, (t) => {
+      const values = [...here];
+      values[excluded] = lerp(max, min, t);
+      return values;
+    }, true);
 
-    const w = this.#canvas.width;
-    const h = this.#canvas.height;
-    const imageData = this.#ctx.createImageData(w, h);
-    const data = imageData.data;
-
-    const [min, max] = comp.range;
-
-    for (let px = 0; px < w; px++) {
-      const t = px / (w - 1);
-      const val = lerp(min, max, t);
-
-      const values = [...currentValues];
-      values[picker.excluded] = val;
-
-      const [r, g, b] = this.#engine.toSRGB(values, picker.spaceId);
-      for (let py = 0; py < h; py++) {
-        const idx = (py * w + px) * 4;
-        data[idx] = r; data[idx+1] = g; data[idx+2] = b; data[idx+3] = 255;
-      }
-    }
-
-    this.#ctx.putImageData(imageData, 0, 0);
-
-    // Draw a position marker for the current excluded value
-    const t = (picker.excludedValue - min) / (max - min);
-    const markerX = Math.round(clamp(t, 0, 1) * (w - 1));
-    this.#ctx.strokeStyle = 'white';
-    this.#ctx.lineWidth = 2;
-    this.#ctx.beginPath();
-    this.#ctx.moveTo(markerX, 0);
-    this.#ctx.lineTo(markerX, h);
-    this.#ctx.stroke();
-    this.#ctx.strokeStyle = 'black';
-    this.#ctx.lineWidth = 1;
-    this.#ctx.beginPath();
-    this.#ctx.moveTo(markerX - 1, 0);
-    this.#ctx.lineTo(markerX - 1, h);
-    this.#ctx.moveTo(markerX + 1, 0);
-    this.#ctx.lineTo(markerX + 1, h);
-    this.#ctx.stroke();
-  }
-
-  #attachDrag() {
-    const startDrag = (evt) => {
-      evt.preventDefault();
-      const pick = (e) => {
-        const { x } = canvasPos(this.#canvas, e);
-        const picker = this.#state.get('picker');
-        const space = this.#engine.spaces.get(picker.spaceId);
-        if (!space) return;
-        const comp = space.components[picker.excluded];
-        const rect = this.#canvas.getBoundingClientRect();
-        const t = x / (rect.width || this.#canvas.width);
-        const val = lerp(comp.range[0], comp.range[1], t);
-        this.#state.set('picker.excludedValue', clamp(val, comp.range[0], comp.range[1]));
-      };
-      pick(evt);
-
-      const onMove = (e) => { e.preventDefault(); pick(e); };
-      const onUp = () => {
-        document.removeEventListener('mousemove', onMove);
-        document.removeEventListener('mouseup', onUp);
-        document.removeEventListener('touchmove', onMove);
-        document.removeEventListener('touchend', onUp);
-      };
-      document.addEventListener('mousemove', onMove);
-      document.addEventListener('mouseup', onUp);
-      document.addEventListener('touchmove', onMove, { passive: false });
-      document.addEventListener('touchend', onUp);
-    };
-
-    this.#canvas.addEventListener('mousedown', startDrag);
-    this.#canvas.addEventListener('touchstart', (e) => { e.preventDefault(); startDrag(e); }, { passive: false });
+    // Where the plane is: a bar, unlike the thin dashed marks of the sRGB limit
+    const at = Math.round(clamp((max - here[excluded]) / (max - min), 0, 1) * (height - 4));
+    this.#ctx.fillStyle = '#000';
+    this.#ctx.fillRect(0, at, width, 4);
+    this.#ctx.fillStyle = '#fff';
+    this.#ctx.fillRect(0, at + 1, width, 2);
   }
 }
 

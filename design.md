@@ -17,7 +17,7 @@ it is, so every tracked file is published.
 | `js/gl-renderer.js` | The space conversions again in GLSL, and the WebGL renderers for the 2D picker and the sliders. |
 | `js/plane.js` | Which color each point of the 2D picker's plane stands for, tilted or not. |
 | `js/gamut-line.js` | Finds and draws the line where that plane leaves sRGB. |
-| `js/ui-picker-v2.js` | 2D picker, axis and fixed-axis sliders, per-model sliders, picker controls, swatch, hex field, eyedropper, two- and three-color gradients, 6D opponent sliders. |
+| `js/ui-picker-v2.js` | 2D picker, the sliders along its edges, per-model sliders, picker controls, swatch, hex field, eyedropper, two- and three-color gradients, 6D opponent sliders. |
 | `js/ui-3d-v2.js` | 3D view of a space: point cloud, wireframe, sRGB gamut outline, slice plane. |
 | `js/ui-hex-picker.js` | Hexagonal grid over the same slice as the 2D picker. |
 | `js/ui-rbf-gradient.js` | Gradient through arbitrary points placed on the 2D picker. |
@@ -123,7 +123,8 @@ draw is computed on the CPU and shown on an overlay canvas: a rotated slice, at
 128×128, and a space the shader does not know, at full resolution. The gradients of the models' sliders come from one shared off-screen WebGL canvas.
 Colors outside sRGB are clamped per channel after gamma, on both paths. The plane
 and all the sliders show them the same way, without marking them: a slider beside
-the plane is the row or column of it that runs through the crosshair. Which color a
+the plane is the row or column of it that runs through the crosshair, and the one of
+the fixed axis runs through the plane there. Which color a
 point of the plane stands for is `planeOf()` in `plane.js`: clicks, those sliders,
 drawing on the CPU, the palette's drawing tools and the 3D view's slice plane all
 go through it. The shader does the same for a slice that is not tilted. The

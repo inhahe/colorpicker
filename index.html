@@ -82,16 +82,14 @@
     <div id="picker-area">
       <canvas id="picker-y-slider" class="axis-slider axis-slider-y" width="24" height="300"></canvas>
       <div id="picker-right-col">
-        <div id="picker-canvas-container">
-          <canvas id="picker-canvas" width="256" height="256"></canvas>
-          <div id="picker-crosshair" class="crosshair"></div>
+        <div id="picker-plane-row">
+          <div id="picker-canvas-container">
+            <canvas id="picker-canvas" width="256" height="256"></canvas>
+            <div id="picker-crosshair" class="crosshair"></div>
+          </div>
+          <canvas id="picker-fixed-slider" width="24" height="256"></canvas>
         </div>
         <canvas id="picker-x-slider" class="axis-slider axis-slider-x" width="256" height="24"></canvas>
-        <div id="excluded-slider-container" style="display:none">
-          <label id="excluded-label">Hue</label>
-          <canvas id="excluded-slider" width="400" height="24"></canvas>
-          <input type="number" id="excluded-value" class="num-input" step="1">
-        </div>
       </div><!-- /picker-right-col -->
     </div><!-- /picker-area -->
     <div id="gradient-tools">
