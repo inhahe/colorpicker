@@ -77,6 +77,15 @@ test('sRGB survives a round trip through the Lab-like spaces', () => {
   }
 });
 
+test('values outside a model\'s ranges, as on a tilted slice, give a color', () => {
+  for (const { id, components } of engine.spaces.values()) {
+    for (const far of [-1, 2]) {
+      const values = components.map(({ range: [lo, hi] }) => lo + far * (hi - lo));
+      assert.ok(engine.convert(values, id, 'xyz').every(Number.isFinite), `${id} ${values}`);
+    }
+  }
+});
+
 test('hue error is measured the short way round the circle', () => {
   // Each clips to a hue just past 0.
   const colors = { lch: [50, 60, 360], oklch: [0.7, 0.16, 360], hsb: [360, 40, 30], hsl: [360, 40, 30] };

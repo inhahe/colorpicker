@@ -517,10 +517,9 @@ export class ColorEngine {
         { id: 'b', name: 'Blue',  range: [0, 255], step: 1, defaultValue: 128 },
       ],
       toXYZ: ([r, g, b]) => {
-        const rl = Math.pow(r / 255, ADOBERGB_GAMMA);
-        const gl = Math.pow(g / 255, ADOBERGB_GAMMA);
-        const bl = Math.pow(b / 255, ADOBERGB_GAMMA);
-        return matMul3x3(M_ADOBERGB_TO_XYZ, [rl, gl, bl]);
+        // Clamped, as in the shader: a negative number has no such power
+        const lin = [r, g, b].map(v => Math.pow(clamp01(v / 255), ADOBERGB_GAMMA));
+        return matMul3x3(M_ADOBERGB_TO_XYZ, lin);
       },
       fromXYZ: (xyz) => {
         const [rl, gl, bl] = matMul3x3(M_XYZ_TO_ADOBERGB, xyz);
