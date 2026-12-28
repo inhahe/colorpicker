@@ -8,6 +8,7 @@
 
 import { ColorEngine } from './color-engine.js';
 import { AppState } from './state.js';
+import { planeOf } from './plane.js';
 
 // ---------------------------------------------------------------------------
 //  Constants
@@ -1094,6 +1095,20 @@ export class PaletteEditor {
     this._persistSavedPalettes();
   }
 
+  /**
+   * The color that the 2D picker shows at a place on its canvas.
+   * @param {HTMLCanvasElement} pickerCanvas
+   * @param {number} x  In CSS pixels from the left; y from the top
+   * @returns {number[]|null} sRGB, 0 to 255
+   */
+  _pickerColorAt(pickerCanvas, x, y) {
+    const picker = this.state.get('picker');
+    if (!this.engine.spaces.has(picker.spaceId)) return null;
+    const rect = pickerCanvas.getBoundingClientRect();
+    const plane = planeOf(picker, this.engine, this.state.get('currentColor'));
+    return this.engine.toSRGB(plane(x / rect.width, y / rect.height), picker.spaceId);
+  }
+
   _readSavedPalettes() {
     this.savedPalettes = this.state.get('paletteEditor.savedPalettes')
       .filter(entry => Array.isArray(entry?.palette) && entry.palette.length === PALETTE_BYTES)
@@ -1574,33 +1589,7 @@ export class PaletteEditor {
       'background:rgba(0,0,0,0.55);color:#fff;white-space:nowrap;display:none;';
     document.body.appendChild(rateIndicator);
 
-    const getPickerColor = (x, y) => {
-      // Map CSS coords to color values using the picker's current config
-      const picker = this.state.get('picker');
-      const space = this.engine.spaces.get(picker.spaceId);
-      if (!space) return null;
-
-      const rect = pickerCanvas.getBoundingClientRect();
-      const tX = x / rect.width;
-      const tY = y / rect.height;
-
-      const xComp = space.components[picker.xAxis];
-      const yComp = space.components[picker.yAxis];
-
-      const xVal = picker.reversed?.x
-        ? xComp.range[1] - tX * (xComp.range[1] - xComp.range[0])
-        : xComp.range[0] + tX * (xComp.range[1] - xComp.range[0]);
-      const yVal = picker.reversed?.y
-        ? yComp.range[0] + tY * (yComp.range[1] - yComp.range[0])
-        : yComp.range[1] - tY * (yComp.range[1] - yComp.range[0]);
-
-      const values = [0, 0, 0];
-      values[picker.xAxis] = xVal;
-      values[picker.yAxis] = yVal;
-      values[picker.excluded] = picker.excludedValue;
-
-      return this.engine.toSRGB(values, picker.spaceId);
-    };
+    const getPickerColor = (x, y) => this._pickerColorAt(pickerCanvas, x, y);
 
     /** Write the color at cursorPt to palette index idx. */
     const writeSlot = (idx) => {
@@ -1867,25 +1856,7 @@ export class PaletteEditor {
     if (sel) sel.style.background = '#d94a4a';
     pickerCanvas.style.cursor = 'crosshair';
 
-    const getPickerColor = (x, y) => {
-      const picker = this.state.get('picker');
-      const space = this.engine.spaces.get(picker.spaceId);
-      if (!space) return null;
-      const rect = pickerCanvas.getBoundingClientRect();
-      const tX = x / rect.width, tY = y / rect.height;
-      const xC = space.components[picker.xAxis], yC = space.components[picker.yAxis];
-      const xVal = picker.reversed?.x
-        ? xC.range[1] - tX * (xC.range[1] - xC.range[0])
-        : xC.range[0] + tX * (xC.range[1] - xC.range[0]);
-      const yVal = picker.reversed?.y
-        ? yC.range[0] + tY * (yC.range[1] - yC.range[0])
-        : yC.range[1] - tY * (yC.range[1] - yC.range[0]);
-      const values = [0, 0, 0];
-      values[picker.xAxis] = xVal;
-      values[picker.yAxis] = yVal;
-      values[picker.excluded] = picker.excludedValue;
-      return this.engine.toSRGB(values, picker.spaceId);
-    };
+    const getPickerColor = (x, y) => this._pickerColorAt(pickerCanvas, x, y);
 
     // State for click-based shape building
     let clicks = [];  // {x,y} in CSS coords relative to picker
