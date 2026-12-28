@@ -246,7 +246,7 @@ Interactive WebGL visualization of any color space:
 ## Technical
 
 - **21,000+ lines** of pure HTML/CSS/JS — zero external dependencies, no build tools
-- 15 ES modules: app, color-engine, state, gl-renderer, ui-picker-v2, ui-3d-v2, ui-palette, ui-harmony, ui-hex-picker, ui-rbf-gradient, ui-icc, ui-info, ui-output, collections, gamut-line
+- 16 ES modules: app, color-engine, state, gl-renderer, ui-picker-v2, ui-3d-v2, ui-palette, ui-harmony, ui-hex-picker, ui-rbf-gradient, ui-icc, ui-info, ui-output, collections, plane, gamut-line
 - ES modules loaded natively by the browser
 - WebGL fragment shaders for GPU-accelerated 2D picker and slider rendering
 - All 12 color space conversions implemented in both JavaScript and GLSL

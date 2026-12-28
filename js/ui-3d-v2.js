@@ -17,6 +17,7 @@
 
 import { ColorEngine } from './color-engine.js';
 import { AppState } from './state.js';
+import { isTilted, planeOf } from './plane.js';
 
 // ============================================================================
 //  Inline 4x4 matrix math (no gl-matrix dependency)
@@ -1713,35 +1714,10 @@ export class ColorSpace3D {
 
   #drawSlicePlane(gl, mvp) {
     const picker = this.#state.get('picker');
-    if (picker.spaceId !== this.#spaceId) return;
-    const r1 = picker.rotAngle1 || 0;
-    const r2 = picker.rotAngle2 || 0;
-    if (Math.abs(r1) < 0.5 && Math.abs(r2) < 0.5) return;
+    if (picker.spaceId !== this.#spaceId || !isTilted(picker)) return;
 
-    const space = this.#engine.spaces.get(this.#spaceId);
-    if (!space) return;
-
-    const rot1 = r1 * Math.PI / 180;
-    const rot2 = r2 * Math.PI / 180;
-    const comps = space.components;
-
-    const xRange = comps[picker.xAxis].range;
-    const yRange = comps[picker.yAxis].range;
-    const eRange = comps[picker.excluded].range;
-
-    const center = [0, 0, 0];
-    center[picker.xAxis]   = (xRange[0] + xRange[1]) / 2;
-    center[picker.yAxis]   = (yRange[0] + yRange[1]) / 2;
-    center[picker.excluded] = picker.excludedValue != null
-      ? picker.excludedValue
-      : (eRange[0] + eRange[1]) / 2;
-
-    const c1 = Math.cos(rot1), s1 = Math.sin(rot1);
-    const c2 = Math.cos(rot2), s2 = Math.sin(rot2);
-
-    const xHalf = (xRange[1] - xRange[0]) / 2;
-    const yHalf = (yRange[1] - yRange[0]) / 2;
-    const eHalf = (eRange[1] - eRange[0]) / 2;
+    const { components: comps } = this.#engine.spaces.get(this.#spaceId);
+    const plane = planeOf(picker, this.#engine, this.#state.get('currentColor'));
 
     // Scale the plane large enough to always extend past the cube at any
     // rotation angle.  cos(angle) shrinks the projection — at 45° it's only
@@ -1749,8 +1725,9 @@ export class ColorSpace3D {
     // Multiplying by sqrt(3) ≈ 1.73 guarantees the quad fully encloses the
     // cube's cross-section at any tilt; Sutherland-Hodgman then clips exactly.
     const S = 1.7321; // sqrt(3)
-    const axX = [c1 * xHalf * S, 0, s1 * eHalf * S];
-    const axY = [0, c2 * yHalf * S, s2 * eHalf * S];
+    // From a place on the enlarged plane, -1 to 1 from its center, to the view
+    const at = (sx, sy) =>
+      valueTo3D(plane((1 + sx * S) / 2, (1 + sy * S) / 2), comps, this.#spaceId);
 
     let triPositions;
 
@@ -1762,11 +1739,7 @@ export class ColorSpace3D {
         const sy = (iy / N) * 2 - 1;
         for (let ix = 0; ix <= N; ix++) {
           const sx = (ix / N) * 2 - 1;
-          const vals = [...center];
-          vals[picker.xAxis]    += sx * axX[0] + sy * axY[0];
-          vals[picker.yAxis]    += sx * axX[1] + sy * axY[1];
-          vals[picker.excluded] += sx * axX[2] + sy * axY[2];
-          const pos = valueTo3D(vals, comps, this.#spaceId);
+          const pos = at(sx, sy);
           const r = Math.sqrt(pos[0] * pos[0] + pos[2] * pos[2]);
           if (r > 1) { pos[0] /= r; pos[2] /= r; }
           pos[1] = Math.max(-1, Math.min(1, pos[1]));
@@ -1795,12 +1768,7 @@ export class ColorSpace3D {
       // --- Cube: compute 4 corners, then Sutherland-Hodgman clip to [-1,1]³ ---
       const corners = [];
       for (const [sx, sy] of [[-1,-1], [1,-1], [1,1], [-1,1]]) {
-        const vals = [...center];
-        vals[picker.xAxis]    += sx * axX[0] + sy * axY[0];
-        vals[picker.yAxis]    += sx * axX[1] + sy * axY[1];
-        vals[picker.excluded] += sx * axX[2] + sy * axY[2];
-        const pos = valueTo3D(vals, comps, this.#spaceId);
-        corners.push([pos[0], pos[1], pos[2]]);
+        corners.push(at(sx, sy));
       }
 
       const clipped = ColorSpace3D.#clipPolyToCube(corners);
